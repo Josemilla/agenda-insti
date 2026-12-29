@@ -5,16 +5,16 @@ export const INICIO_CURSO_2627 = "2026-09-15";
 
 export const ASIGNATURAS_PRESET_2627: Asignatura[] = [
 	{ id: "eng", nombre: "English", abrev: "ENG", color: "#0ea5e9" },
-	{ id: "gh", nombre: "Geography History", abrev: "GH", color: "#f59e0b" },
+	{ id: "gh", nombre: "Geography History", abrev: "GeH", color: "#f59e0b" },
 	{ id: "tut", nombre: "Tutoría", abrev: "TUT", color: "#64748b" },
-	{ id: "pe", nombre: "Physical Education", abrev: "PE", color: "#10b981" },
+	{ id: "pe", nombre: "Physical Education", abrev: "PhE", color: "#10b981" },
 	{ id: "len", nombre: "Lengua", abrev: "LEN", color: "#ef4444" },
 	{ id: "mus", nombre: "Music", abrev: "MUS", color: "#ec4899" },
 	{ id: "mat", nombre: "Matemáticas", abrev: "MAT", color: "#6366f1" },
-	{ id: "bg", nombre: "Biology Geology", abrev: "BG", color: "#84cc16" },
+	{ id: "bg", nombre: "Biology Geology", abrev: "BiG", color: "#84cc16" },
 	{ id: "art", nombre: "Arts", abrev: "ART", color: "#f97316" },
-	{ id: "ae", nombre: "Atención Educativa", abrev: "AE", color: "#06b6d4" },
-	{ id: "cc", nombre: "Ciencias de la Computación", abrev: "CC", color: "#8b5cf6" },
+	{ id: "ae", nombre: "Atención Educativa", abrev: "AtE", color: "#06b6d4" },
+	{ id: "cc", nombre: "Ciencias de la Computación", abrev: "CCo", color: "#8b5cf6" },
 ];
 
 export const FESTIVOS_PRESET_2627: FestivoRango[] = [

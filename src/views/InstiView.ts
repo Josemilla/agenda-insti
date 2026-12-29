@@ -48,6 +48,11 @@ export class InstiView extends ItemView {
 	private contentElArea: HTMLElement | null = null;
 	private ready = false;
 
+	// Estado temporal de pruebas en Hoy (no se persiste en bóveda)
+	private debugOpen = false;
+	private debugFechaISO = "";
+	private debugHoraHHMM = "";
+
 	// Estado persistente de Calendario
 	private calYear: number;
 	private calMonth: number;
@@ -226,9 +231,21 @@ export class InstiView extends ItemView {
 		const asigMap = this.getAsignaturaMap(asignaturas);
 		const tareas = this.data.getTareas();
 		const examenes = this.data.getExamenes();
-		const today = hoyISO();
+		const usingDebug = Boolean(this.debugFechaISO || this.debugHoraHHMM);
+		const today = this.debugFechaISO || hoyISO();
+		const nowHHMM = this.debugHoraHHMM || horaActualHHMM();
 		const evalActiva = detectarEvaluacionPorFecha(today, cfg.evaluaciones) ?? cfg.evaluacionActual;
 		const festivoHoy = getFestivoEnFecha(today, cfg.festivos);
+
+		const btnDebug = headerActions.createEl("button", {
+			cls: `ins-btn ins-btn-sm ${usingDebug ? "ins-btn-primary" : "ins-btn-ghost"}`,
+			text: usingDebug ? "Prueba ON" : "Probar",
+			attr: { type: "button", title: "Probar otra fecha u hora" },
+		});
+		btnDebug.addEventListener("click", () => {
+			this.debugOpen = !this.debugOpen;
+			this.renderCurrentTab();
+		});
 
 		const btnAddT = headerActions.createEl("button", {
 			cls: "ins-btn ins-btn-sm ins-btn-tinted-c2",
@@ -244,13 +261,50 @@ export class InstiView extends ItemView {
 		});
 		btnAddE.addEventListener("click", () => this.openExamenModal(null, today));
 
+		if (this.debugOpen) {
+			const dbg = body.createDiv({ cls: "ins-hoy-debug" });
+			const row = dbg.createDiv({ cls: "ins-hoy-debug-row" });
+			const inpFecha = row.createEl("input", {
+				cls: "ins-input ins-input-sm",
+				attr: { type: "date", value: this.debugFechaISO || today, "aria-label": "Fecha de prueba" },
+			});
+			const inpHora = row.createEl("input", {
+				cls: "ins-input ins-input-sm",
+				attr: { type: "time", value: this.debugHoraHHMM || nowHHMM, "aria-label": "Hora de prueba" },
+			});
+			const btnApply = row.createEl("button", {
+				cls: "ins-btn ins-btn-sm ins-btn-primary",
+				text: "Aplicar",
+				attr: { type: "button" },
+			});
+			btnApply.addEventListener("click", () => {
+				this.debugFechaISO = inpFecha.value;
+				this.debugHoraHHMM = inpHora.value;
+				this.renderCurrentTab();
+			});
+			const btnReset = row.createEl("button", {
+				cls: "ins-btn ins-btn-sm ins-btn-ghost",
+				text: "Ahora",
+				attr: { type: "button" },
+			});
+			btnReset.addEventListener("click", () => {
+				this.debugFechaISO = "";
+				this.debugHoraHHMM = "";
+				this.debugOpen = false;
+				this.renderCurrentTab();
+			});
+		}
+
 		// Cabecera del día
 		const hero = body.createDiv({ cls: "ins-hoy-hero" });
 		const heroLeft = hero.createDiv({ cls: "ins-hoy-hero-left" });
 		heroLeft.createDiv({ cls: "ins-hoy-date", text: formatFechaLarga(today) });
 		const metaLine = heroLeft.createDiv({ cls: "ins-hoy-meta" });
 		metaLine.createSpan({ cls: "ins-pill ins-pill-soft", text: getEvalLabel(evalActiva) });
-		metaLine.createSpan({ text: ` · Curso ${cfg.curso}` });
+		metaLine.createSpan({ text: ` · Curso ${cfg.curso} · ${nowHHMM}` });
+		if (usingDebug) {
+			metaLine.createSpan({ cls: "ins-pill ins-pill-warn", text: "Modo prueba" });
+		}
 
 		if (festivoHoy) {
 			const nextISO = proximoDiaLectivo(today, cfg.festivos);
@@ -284,7 +338,7 @@ export class InstiView extends ItemView {
 				this.renderHorarioDia(cardClases, nextISO, cfg.horario, asigMap, false, false, `Próximo día · ${formatFechaLarga(nextISO)}`);
 			}
 		} else {
-			this.renderHorarioDia(cardClases, today, cfg.horario, asigMap, false, true, "Clases de hoy");
+			this.renderHorarioDia(cardClases, today, cfg.horario, asigMap, false, true, "Clases de hoy", nowHHMM);
 		}
 
 		// Tareas de hoy y atrasadas
@@ -513,6 +567,7 @@ export class InstiView extends ItemView {
 		esFestivo: boolean,
 		highlightNow = false,
 		titulo = "Horario del día",
+		horaRefHHMM?: string,
 	): void {
 		const box = parent.createDiv({ cls: "ins-horario-box" });
 		box.createDiv({ cls: "ins-horario-head", text: titulo });
@@ -543,7 +598,7 @@ export class InstiView extends ItemView {
 			return;
 		}
 
-		const nowHHMM = highlightNow ? horaActualHHMM() : "";
+		const nowHHMM = highlightNow ? (horaRefHHMM || horaActualHHMM()) : "";
 		let nextMarked = false;
 
 		const list = box.createDiv({ cls: "ins-horario-list" });
@@ -1263,7 +1318,7 @@ export class InstiView extends ItemView {
 				new Notice("Escribe el nombre de la asignatura.");
 				return;
 			}
-			const abrev = inpAbrev.value.trim().toUpperCase() || nombre.slice(0, 3).toUpperCase();
+			const abrev = inpAbrev.value.trim() || nombre.slice(0, 3);
 			await this.data.upsertAsignatura({
 				id: existing?.id ?? generarId("asig"),
 				nombre,

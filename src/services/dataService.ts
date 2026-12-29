@@ -405,9 +405,16 @@ export class DataService {
 
 		await this.app.fileManager.processFrontMatter(asigFile, (fm: Record<string, unknown>) => {
 			const list = Array.isArray(fm.asignaturas) ? [...(fm.asignaturas as Record<string, unknown>[])] : [];
+			const oldAbrevs: Record<string, string> = {
+				gh: "GH",
+				pe: "PE",
+				cc: "CC",
+				bg: "BG",
+				ae: "AE",
+			};
 			for (const preset of ASIGNATURAS_PRESET_2627) {
-				const exists = list.some((x) => x && x.id === preset.id);
-				if (!exists) {
+				const existing = list.find((x) => x && x.id === preset.id);
+				if (!existing) {
 					list.push({
 						id: preset.id,
 						nombre: preset.nombre,
@@ -415,6 +422,8 @@ export class DataService {
 						color: preset.color,
 					});
 					asigCreadas += 1;
+				} else if (oldAbrevs[preset.id] && existing.abrev === oldAbrevs[preset.id]) {
+					existing.abrev = preset.abrev;
 				}
 			}
 			fm.asignaturas = list;
@@ -491,7 +500,7 @@ export class DataService {
 			const clean: Record<string, unknown> = {
 				id: item.id,
 				nombre: item.nombre.trim(),
-				abrev: item.abrev.trim().toUpperCase(),
+				abrev: item.abrev.trim(),
 				color: item.color,
 			};
 			if (item.profesor?.trim()) clean.profesor = item.profesor.trim();
