@@ -1,0 +1,21 @@
+{
+	"name": "agenda-insti",
+	"version": "0.2.0-beta",
+	"description": "Plugin local de Obsidian para control de instituto (calendario, tareas y exámenes)",
+	"main": "main.js",
+	"type": "module",
+	"scripts": {
+		"dev": "node esbuild.config.mjs",
+		"build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+		"typecheck": "tsc -noEmit -skipLibCheck"
+	},
+	"devDependencies": {
+		"@types/node": "^22.0.0",
+		"esbuild": "^0.24.0",
+		"obsidian": "latest",
+		"typescript": "^5.7.0"
+	},
+	"allowScripts": {
+		"esbuild@0.24.2": true
+	}
+}

@@ -1,0 +1,468 @@
+import { App, TFile, normalizePath } from "obsidian";
+import { DEFAULT_BASE_DIR, EVALUACIONES, getDataPaths } from "../constants";
+import type {
+	Asignatura,
+	ConfigCurso,
+	EvaluacionConfig,
+	EvaluacionId,
+	Examen,
+	FestivoRango,
+	Tarea,
+	TipoEvaluable,
+} from "../types";
+
+interface CacheEntry<T> {
+	mtime: number;
+	data: T;
+}
+
+const VALID_EVAL_IDS: EvaluacionId[] = [1, 2, 3, "final", "recuperacion", "extra"];
+const VALID_TIPOS: TipoEvaluable[] = ["examen", "trabajo", "practica", "otro"];
+
+function defaultEvaluaciones(): EvaluacionConfig[] {
+	return EVALUACIONES.map((e) => ({ id: e.id, inicio: "", fin: "" }));
+}
+
+function defaultConfig(): ConfigCurso {
+	const year = new Date().getFullYear();
+	const month = new Date().getMonth();
+	const startYear = month >= 8 ? year : year - 1;
+	return {
+		curso: `${startYear}-${startYear + 1}`,
+		evaluacionActual: 1,
+		evaluaciones: defaultEvaluaciones(),
+		festivos: [],
+	};
+}
+
+function normalizeEvaluacionId(raw: unknown): EvaluacionId {
+	if (raw === 1 || raw === "1") return 1;
+	if (raw === 2 || raw === "2") return 2;
+	if (raw === 3 || raw === "3") return 3;
+	if (typeof raw === "string" && VALID_EVAL_IDS.includes(raw as EvaluacionId)) {
+		return raw as EvaluacionId;
+	}
+	return 1;
+}
+
+function normalizeTipo(raw: unknown): TipoEvaluable {
+	if (typeof raw === "string" && VALID_TIPOS.includes(raw as TipoEvaluable)) {
+		return raw as TipoEvaluable;
+	}
+	return "examen";
+}
+
+function asString(v: unknown, fallback = ""): string {
+	return typeof v === "string" ? v : fallback;
+}
+
+function asNullableNumber(v: unknown): number | null {
+	if (v === null || v === undefined || v === "") return null;
+	const n = typeof v === "number" ? v : Number(String(v).replace(",", "."));
+	return Number.isFinite(n) ? n : null;
+}
+
+function normalizeConfig(fm: Record<string, unknown> | undefined): ConfigCurso {
+	const def = defaultConfig();
+	if (!fm) return def;
+
+	const rawEvals = Array.isArray(fm.evaluaciones) ? fm.evaluaciones : [];
+	const evaluaciones: EvaluacionConfig[] = EVALUACIONES.map((meta) => {
+		const found = rawEvals.find(
+			(item) => item && typeof item === "object" && normalizeEvaluacionId((item as Record<string, unknown>).id) === meta.id,
+		) as Record<string, unknown> | undefined;
+		return {
+			id: meta.id,
+			inicio: asString(found?.inicio),
+			fin: asString(found?.fin),
+		};
+	});
+
+	const rawFestivos = Array.isArray(fm.festivos) ? fm.festivos : [];
+	const festivos: FestivoRango[] = rawFestivos
+		.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+		.map((item, idx) => {
+			const inicio = asString(item.inicio || item.fecha);
+			const fin = asString(item.fin);
+			const id = asString(item.id) || `f-${inicio}-${idx}`;
+			return {
+				id,
+				inicio,
+				fin: fin && fin !== inicio ? fin : undefined,
+				motivo: asString(item.motivo, "Festivo"),
+			};
+		})
+		.filter((f) => Boolean(f.inicio))
+		.sort((a, b) => a.inicio.localeCompare(b.inicio));
+
+	return {
+		curso: asString(fm.curso, def.curso),
+		evaluacionActual: normalizeEvaluacionId(fm.evaluacionActual),
+		evaluaciones,
+		festivos,
+	};
+}
+
+function normalizeAsignaturas(fm: Record<string, unknown> | undefined): Asignatura[] {
+	const raw = fm && Array.isArray(fm.asignaturas) ? fm.asignaturas : [];
+	return raw
+		.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+		.map((item) => ({
+			id: asString(item.id),
+			nombre: asString(item.nombre),
+			abrev: asString(item.abrev),
+			color: asString(item.color, "#0ea5e9"),
+			profesor: asString(item.profesor) || undefined,
+			aula: asString(item.aula) || undefined,
+		}))
+		.filter((a) => Boolean(a.id && a.nombre));
+}
+
+function normalizeTareas(fm: Record<string, unknown> | undefined): Tarea[] {
+	const raw = fm && Array.isArray(fm.tareas) ? fm.tareas : [];
+	return raw
+		.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+		.map((item) => ({
+			id: asString(item.id),
+			asignaturaId: asString(item.asignaturaId),
+			titulo: asString(item.titulo),
+			fechaEntrega: asString(item.fechaEntrega),
+			completada: Boolean(item.completada),
+			nota: asString(item.nota) || undefined,
+		}))
+		.filter((t) => Boolean(t.id && t.titulo));
+}
+
+function normalizeExamenes(fm: Record<string, unknown> | undefined): Examen[] {
+	const raw = fm && Array.isArray(fm.examenes) ? fm.examenes : [];
+	return raw
+		.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+		.map((item) => {
+			const pesoRaw = asNullableNumber(item.peso);
+			return {
+				id: asString(item.id),
+				asignaturaId: asString(item.asignaturaId),
+				titulo: asString(item.titulo),
+				tipo: normalizeTipo(item.tipo),
+				fecha: asString(item.fecha),
+				evaluacion: normalizeEvaluacionId(item.evaluacion),
+				peso: pesoRaw !== null ? Math.max(0, Math.min(100, pesoRaw)) : 0,
+				contarParaMedia: item.contarParaMedia === undefined ? true : Boolean(item.contarParaMedia),
+				calificacion: asNullableNumber(item.calificacion),
+				nota: asString(item.nota) || undefined,
+			};
+		})
+		.filter((e) => Boolean(e.id && e.titulo));
+}
+
+function serializeYamlScalar(v: string | number | boolean): string {
+	if (typeof v === "boolean" || typeof v === "number") return String(v);
+	return JSON.stringify(v);
+}
+
+function buildConfigNote(): string {
+	const def = defaultConfig();
+	const evalLines = def.evaluaciones
+		.map((e) => `  - id: ${typeof e.id === "number" ? e.id : JSON.stringify(e.id)}\n    inicio: ""\n    fin: ""`)
+		.join("\n");
+	return `---\ncurso: ${serializeYamlScalar(def.curso)}\nevaluacionActual: 1\nevaluaciones:\n${evalLines}\nfestivos: []\n---\n\nConfiguración de Agenda Instituto.\n`;
+}
+
+function buildListNote(key: string, titulo: string): string {
+	return `---\n${key}: []\n---\n\n${titulo}\n`;
+}
+
+export class DataService {
+	private app: App;
+	private baseDir: string;
+
+	private configCache: CacheEntry<ConfigCurso> | null = null;
+	private asignaturasCache: CacheEntry<Asignatura[]> | null = null;
+	private tareasCache: CacheEntry<Tarea[]> | null = null;
+	private examenesCache: CacheEntry<Examen[]> | null = null;
+
+	constructor(app: App, baseDir: string = DEFAULT_BASE_DIR) {
+		this.app = app;
+		this.baseDir = baseDir.trim() || DEFAULT_BASE_DIR;
+	}
+
+	getBaseDir(): string {
+		return this.baseDir;
+	}
+
+	setBaseDir(dir: string): void {
+		const cleaned = dir.trim().replace(/^\/+|\/+$/g, "") || DEFAULT_BASE_DIR;
+		if (cleaned !== this.baseDir) {
+			this.baseDir = cleaned;
+			this.invalidateCache();
+		}
+	}
+
+	invalidateCache(): void {
+		this.configCache = null;
+		this.asignaturasCache = null;
+		this.tareasCache = null;
+		this.examenesCache = null;
+	}
+
+	private getPaths() {
+		return getDataPaths(this.baseDir);
+	}
+
+	private getFile(path: string): TFile | null {
+		const f = this.app.vault.getAbstractFileByPath(normalizePath(path));
+		return f instanceof TFile ? f : null;
+	}
+
+	async ensureFolder(path: string): Promise<void> {
+		const norm = normalizePath(path);
+		if (!this.app.vault.getAbstractFileByPath(norm)) {
+			await this.app.vault.createFolder(norm);
+		}
+	}
+
+	async ensureBaseFiles(): Promise<void> {
+		const paths = this.getPaths();
+		await this.ensureFolder(paths.baseDir);
+
+		if (!this.getFile(paths.config)) {
+			await this.app.vault.create(normalizePath(paths.config), buildConfigNote());
+		}
+		if (!this.getFile(paths.asignaturas)) {
+			await this.app.vault.create(
+				normalizePath(paths.asignaturas),
+				buildListNote("asignaturas", "Asignaturas del curso."),
+			);
+		}
+		if (!this.getFile(paths.tareas)) {
+			await this.app.vault.create(
+				normalizePath(paths.tareas),
+				buildListNote("tareas", "Tareas y entregas."),
+			);
+		}
+		if (!this.getFile(paths.examenes)) {
+			await this.app.vault.create(
+				normalizePath(paths.examenes),
+				buildListNote("examenes", "Exámenes, trabajos, prácticas y calificaciones."),
+			);
+		}
+	}
+
+	private readFrontmatter(file: TFile): Record<string, unknown> | undefined {
+		const cache = this.app.metadataCache.getFileCache(file);
+		return cache?.frontmatter as Record<string, unknown> | undefined;
+	}
+
+	getConfig(): ConfigCurso {
+		const file = this.getFile(this.getPaths().config);
+		if (!file) return defaultConfig();
+		if (this.configCache && this.configCache.mtime === file.stat.mtime) {
+			return this.configCache.data;
+		}
+		const data = normalizeConfig(this.readFrontmatter(file));
+		this.configCache = { mtime: file.stat.mtime, data };
+		return data;
+	}
+
+	getAsignaturas(): Asignatura[] {
+		const file = this.getFile(this.getPaths().asignaturas);
+		if (!file) return [];
+		if (this.asignaturasCache && this.asignaturasCache.mtime === file.stat.mtime) {
+			return this.asignaturasCache.data;
+		}
+		const data = normalizeAsignaturas(this.readFrontmatter(file));
+		this.asignaturasCache = { mtime: file.stat.mtime, data };
+		return data;
+	}
+
+	getTareas(): Tarea[] {
+		const file = this.getFile(this.getPaths().tareas);
+		if (!file) return [];
+		if (this.tareasCache && this.tareasCache.mtime === file.stat.mtime) {
+			return this.tareasCache.data;
+		}
+		const data = normalizeTareas(this.readFrontmatter(file));
+		this.tareasCache = { mtime: file.stat.mtime, data };
+		return data;
+	}
+
+	getExamenes(): Examen[] {
+		const file = this.getFile(this.getPaths().examenes);
+		if (!file) return [];
+		if (this.examenesCache && this.examenesCache.mtime === file.stat.mtime) {
+			return this.examenesCache.data;
+		}
+		const data = normalizeExamenes(this.readFrontmatter(file));
+		this.examenesCache = { mtime: file.stat.mtime, data };
+		return data;
+	}
+
+	private async requireFile(path: string): Promise<TFile> {
+		let file = this.getFile(path);
+		if (!file) {
+			await this.ensureBaseFiles();
+			file = this.getFile(path);
+		}
+		if (!file) throw new Error(`No se pudo crear o encontrar ${path}`);
+		return file;
+	}
+
+	// ================= CONFIGURACIÓN =================
+	async updateConfig(patch: Partial<Pick<ConfigCurso, "curso" | "evaluacionActual" | "evaluaciones">>): Promise<void> {
+		const file = await this.requireFile(this.getPaths().config);
+		await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+			if (patch.curso !== undefined) fm.curso = patch.curso.trim();
+			if (patch.evaluacionActual !== undefined) fm.evaluacionActual = patch.evaluacionActual;
+			if (patch.evaluaciones !== undefined) {
+				fm.evaluaciones = patch.evaluaciones.map((e) => ({
+					id: e.id,
+					inicio: e.inicio,
+					fin: e.fin,
+				}));
+			}
+		});
+		this.configCache = null;
+	}
+
+	async upsertFestivo(item: FestivoRango): Promise<void> {
+		const file = await this.requireFile(this.getPaths().config);
+		await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+			const list = Array.isArray(fm.festivos) ? [...(fm.festivos as Record<string, unknown>[])] : [];
+			const clean: Record<string, unknown> = {
+				id: item.id,
+				inicio: item.inicio,
+				motivo: item.motivo.trim() || "Festivo",
+			};
+			if (item.fin && item.fin > item.inicio) {
+				clean.fin = item.fin;
+			}
+			const idx = list.findIndex((x) => x && x.id === item.id);
+			if (idx >= 0) list[idx] = clean;
+			else list.push(clean);
+			fm.festivos = list;
+		});
+		this.configCache = null;
+	}
+
+	async deleteFestivo(id: string): Promise<void> {
+		const file = await this.requireFile(this.getPaths().config);
+		await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+			if (!Array.isArray(fm.festivos)) return;
+			fm.festivos = (fm.festivos as Record<string, unknown>[]).filter((x) => !x || x.id !== id);
+		});
+		this.configCache = null;
+	}
+
+	// ================= ASIGNATURAS =================
+	async upsertAsignatura(item: Asignatura): Promise<void> {
+		const file = await this.requireFile(this.getPaths().asignaturas);
+		await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+			const list = Array.isArray(fm.asignaturas) ? [...(fm.asignaturas as Record<string, unknown>[])] : [];
+			const clean: Record<string, unknown> = {
+				id: item.id,
+				nombre: item.nombre.trim(),
+				abrev: item.abrev.trim().toUpperCase(),
+				color: item.color,
+			};
+			if (item.profesor?.trim()) clean.profesor = item.profesor.trim();
+			if (item.aula?.trim()) clean.aula = item.aula.trim();
+
+			const idx = list.findIndex((x) => x && x.id === item.id);
+			if (idx >= 0) list[idx] = clean;
+			else list.push(clean);
+			fm.asignaturas = list;
+		});
+		this.asignaturasCache = null;
+	}
+
+	async deleteAsignatura(id: string): Promise<void> {
+		const file = await this.requireFile(this.getPaths().asignaturas);
+		await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+			if (!Array.isArray(fm.asignaturas)) return;
+			fm.asignaturas = (fm.asignaturas as Record<string, unknown>[]).filter((x) => !x || x.id !== id);
+		});
+		this.asignaturasCache = null;
+	}
+
+	// ================= TAREAS =================
+	async upsertTarea(item: Tarea): Promise<void> {
+		const file = await this.requireFile(this.getPaths().tareas);
+		await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+			const list = Array.isArray(fm.tareas) ? [...(fm.tareas as Record<string, unknown>[])] : [];
+			const clean: Record<string, unknown> = {
+				id: item.id,
+				asignaturaId: item.asignaturaId,
+				titulo: item.titulo.trim(),
+				fechaEntrega: item.fechaEntrega,
+				completada: Boolean(item.completada),
+			};
+			if (item.nota?.trim()) clean.nota = item.nota.trim();
+
+			const idx = list.findIndex((x) => x && x.id === item.id);
+			if (idx >= 0) list[idx] = clean;
+			else list.push(clean);
+			fm.tareas = list;
+		});
+		this.tareasCache = null;
+	}
+
+	async toggleTarea(id: string): Promise<void> {
+		const file = await this.requireFile(this.getPaths().tareas);
+		await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+			if (!Array.isArray(fm.tareas)) return;
+			const list = fm.tareas as Record<string, unknown>[];
+			const target = list.find((x) => x && x.id === id);
+			if (target) {
+				target.completada = !Boolean(target.completada);
+			}
+		});
+		this.tareasCache = null;
+	}
+
+	async deleteTarea(id: string): Promise<void> {
+		const file = await this.requireFile(this.getPaths().tareas);
+		await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+			if (!Array.isArray(fm.tareas)) return;
+			fm.tareas = (fm.tareas as Record<string, unknown>[]).filter((x) => !x || x.id !== id);
+		});
+		this.tareasCache = null;
+	}
+
+	// ================= EXÁMENES / EVALUABLES =================
+	async upsertExamen(item: Examen): Promise<void> {
+		const file = await this.requireFile(this.getPaths().examenes);
+		await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+			const list = Array.isArray(fm.examenes) ? [...(fm.examenes as Record<string, unknown>[])] : [];
+			const clean: Record<string, unknown> = {
+				id: item.id,
+				asignaturaId: item.asignaturaId,
+				titulo: item.titulo.trim(),
+				tipo: item.tipo,
+				fecha: item.fecha,
+				evaluacion: item.evaluacion,
+				peso: Math.max(0, Math.min(100, Number(item.peso) || 0)),
+				contarParaMedia: Boolean(item.contarParaMedia),
+				calificacion:
+					item.calificacion === null || item.calificacion === undefined || Number.isNaN(item.calificacion)
+						? null
+						: Math.max(0, Math.min(10, Math.round(item.calificacion * 10) / 10)),
+			};
+			if (item.nota?.trim()) clean.nota = item.nota.trim();
+
+			const idx = list.findIndex((x) => x && x.id === item.id);
+			if (idx >= 0) list[idx] = clean;
+			else list.push(clean);
+			fm.examenes = list;
+		});
+		this.examenesCache = null;
+	}
+
+	async deleteExamen(id: string): Promise<void> {
+		const file = await this.requireFile(this.getPaths().examenes);
+		await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+			if (!Array.isArray(fm.examenes)) return;
+			fm.examenes = (fm.examenes as Record<string, unknown>[]).filter((x) => !x || x.id !== id);
+		});
+		this.examenesCache = null;
+	}
+}
