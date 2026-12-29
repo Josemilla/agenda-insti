@@ -368,6 +368,62 @@ export class InstiView extends ItemView {
 				this.renderTareaRow(list, t, asigMap);
 			}
 		}
+
+		// Horario del día seleccionado
+		this.renderHorarioDia(detail, this.selectedDateISO, cfg.horario, asigMap, Boolean(festivoSel));
+	}
+
+	private renderHorarioDia(
+		parent: HTMLElement,
+		iso: string,
+		horario: import("../types").BloqueHorario[],
+		asigMap: Map<string, Asignatura>,
+		esFestivo: boolean,
+	): void {
+		const box = parent.createDiv({ cls: "ins-horario-box" });
+		box.createDiv({ cls: "ins-horario-head", text: "Horario del día" });
+
+		if (esFestivo) {
+			box.createDiv({ cls: "ins-empty-inline", text: "Sin clases (día no lectivo / vacaciones)." });
+			return;
+		}
+
+		const dt = parseISODate(iso);
+		const dow = dt ? dt.getDay() : 0; // 0=dom, 6=sab
+		if (dow === 0 || dow === 6) {
+			box.createDiv({ cls: "ins-empty-inline", text: "Sin clases (fin de semana)." });
+			return;
+		}
+
+		if (horario.length === 0) {
+			box.createDiv({
+				cls: "ins-empty-inline",
+				text: "Horario no cargado. Puedes cargarlo desde Ajustes.",
+			});
+			return;
+		}
+
+		const bloques = horario.filter((b) => b.dia === dow);
+		if (bloques.length === 0) {
+			box.createDiv({ cls: "ins-empty-inline", text: "Sin clases programadas." });
+			return;
+		}
+
+		const list = box.createDiv({ cls: "ins-horario-list" });
+		for (const b of bloques) {
+			const row = list.createDiv({ cls: `ins-horario-row${b.esDescanso ? " is-descanso" : ""}` });
+			row.createSpan({ cls: "ins-horario-time", text: `${b.inicio}–${b.fin}` });
+			if (b.esDescanso) {
+				row.createSpan({ cls: "ins-horario-label", text: b.etiqueta || "DESCANSO" });
+			} else {
+				const asig = b.asignaturaId ? asigMap.get(b.asignaturaId) : undefined;
+				this.crearBadgeAsig(row, asig);
+				row.createSpan({
+					cls: "ins-horario-label",
+					text: asig?.nombre ?? b.etiqueta ?? "Sin asignatura",
+				});
+			}
+		}
 	}
 
 	// =========================================================================
@@ -901,6 +957,74 @@ export class InstiView extends ItemView {
 				});
 			}
 		}
+
+		// Horario semanal
+		const secHor = body.createDiv({ cls: "ins-settings-card" });
+		secHor.createDiv({ cls: "ins-section-title", text: "Horario semanal" });
+		secHor.createDiv({
+			cls: "ins-row-meta",
+			text:
+				cfg.horario.length > 0
+					? `${cfg.horario.filter((b) => !b.esDescanso).length} horas lectivas cargadas para ${cfg.curso}.`
+					: "Aún no hay horario cargado para este curso.",
+		});
+		const horActions = secHor.createDiv({ cls: "ins-settings-actions-row" });
+		const presetBtn = horActions.createEl("button", {
+			cls: "ins-btn ins-btn-primary ins-btn-sm",
+			text: cfg.horario.length > 0 ? "Recargar horario 2026-2027" : "Cargar horario 2026-2027",
+			attr: { type: "button" },
+		});
+		presetBtn.addEventListener("click", async () => {
+			const res = await this.data.aplicarPreset2627();
+			new Notice(
+				`Horario 2026-2027 aplicado (${res.asigCreadas} asignaturas nuevas, Navidad 23 dic–10 ene).`,
+			);
+			this.renderCurrentTab();
+		});
+
+		if (cfg.horario.length > 0) {
+			const clearHorBtn = horActions.createEl("button", {
+				cls: "ins-btn ins-btn-ghost ins-btn-sm",
+				text: "Vaciar horario",
+				attr: { type: "button" },
+			});
+			bindConfirmButton(clearHorBtn, async () => {
+				await this.data.saveHorario([]);
+				new Notice("Horario vaciado.");
+				this.renderCurrentTab();
+			});
+		}
+
+		// Nuevo curso (ej. 2027-2028)
+		const secNuevoCurso = body.createDiv({ cls: "ins-settings-card" });
+		secNuevoCurso.createDiv({ cls: "ins-section-title", text: "Iniciar nuevo curso" });
+		const nextYearMatch = /^(\d{4})-(\d{4})$/.exec(cfg.curso);
+		const suggestedNext = nextYearMatch
+			? `${Number(nextYearMatch[1]) + 1}-${Number(nextYearMatch[2]) + 1}`
+			: "2027-2028";
+		secNuevoCurso.createDiv({
+			cls: "ins-row-meta",
+			text: "Reinicia fechas de evaluaciones, festivos y horario para empezar el siguiente curso sin borrar tus notas ni tareas.",
+		});
+		const nuevoRow = secNuevoCurso.createDiv({ cls: "ins-nuevo-curso-row" });
+		const inpNuevoCurso = nuevoRow.createEl("input", {
+			cls: "ins-input ins-input-sm",
+			attr: { type: "text", value: suggestedNext, placeholder: "2027-2028" },
+		});
+		const btnNuevoCurso = nuevoRow.createEl("button", {
+			cls: "ins-btn ins-btn-ghost ins-btn-sm",
+			text: `Iniciar ${suggestedNext}`,
+			attr: { type: "button" },
+		});
+		inpNuevoCurso.addEventListener("input", () => {
+			btnNuevoCurso.setText(`Iniciar ${inpNuevoCurso.value.trim() || suggestedNext}`);
+		});
+		bindConfirmButton(btnNuevoCurso, async () => {
+			const next = inpNuevoCurso.value.trim() || suggestedNext;
+			await this.data.iniciarNuevoCurso(next);
+			new Notice(`Nuevo curso ${next} iniciado. Configura fechas, festivos y horario.`);
+			this.renderCurrentTab();
+		});
 
 		// Datos en bóveda
 		const secData = body.createDiv({ cls: "ins-settings-card" });

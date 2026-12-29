@@ -395,6 +395,83 @@
 	padding: 4px 0;
 }
 
+/* ================= HORARIO DEL DÍA ================= */
+.ins-horario-box {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin-top: 4px;
+	padding-top: 8px;
+	border-top: 1px dashed var(--background-modifier-border);
+}
+
+.ins-horario-head {
+	font-size: 0.74rem;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--text-muted);
+}
+
+.ins-horario-list {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.ins-horario-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 5px 8px;
+	border-radius: 8px;
+	background: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
+	font-size: 0.8rem;
+}
+
+.ins-horario-row.is-descanso {
+	background: transparent;
+	border-style: dashed;
+	color: var(--text-faint);
+}
+
+.ins-horario-time {
+	font-variant-numeric: tabular-nums;
+	font-weight: 700;
+	font-size: 0.74rem;
+	color: var(--text-muted);
+	min-width: 78px;
+	flex-shrink: 0;
+}
+
+.ins-horario-label {
+	font-weight: 600;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.ins-settings-actions-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.ins-nuevo-curso-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 8px;
+}
+
+.ins-root button.ins-btn.is-armed {
+	background: #ef4444;
+	border-color: #ef4444;
+	color: #ffffff;
+}
+
 /* ================= FILTROS, CHIPS Y RESUMEN ================= */
 .ins-filters {
 	display: flex;

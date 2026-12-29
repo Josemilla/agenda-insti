@@ -1,7 +1,15 @@
 import { App, TFile, normalizePath } from "obsidian";
 import { DEFAULT_BASE_DIR, EVALUACIONES, getDataPaths } from "../constants";
+import {
+	ASIGNATURAS_PRESET_2627,
+	CURSO_PRESET_2627,
+	FESTIVOS_PRESET_2627,
+	HORARIO_PRESET_2627,
+	INICIO_CURSO_2627,
+} from "./horarioPreset";
 import type {
 	Asignatura,
+	BloqueHorario,
 	ConfigCurso,
 	EvaluacionConfig,
 	EvaluacionId,
@@ -32,6 +40,7 @@ function defaultConfig(): ConfigCurso {
 		evaluacionActual: 1,
 		evaluaciones: defaultEvaluaciones(),
 		festivos: [],
+		horario: [],
 	};
 }
 
@@ -95,11 +104,30 @@ function normalizeConfig(fm: Record<string, unknown> | undefined): ConfigCurso {
 		.filter((f) => Boolean(f.inicio))
 		.sort((a, b) => a.inicio.localeCompare(b.inicio));
 
+	const rawHorario = Array.isArray(fm.horario) ? fm.horario : [];
+	const horario: BloqueHorario[] = rawHorario
+		.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+		.map((item) => {
+			const diaNum = Number(item.dia);
+			const dia = (diaNum >= 1 && diaNum <= 5 ? diaNum : 1) as 1 | 2 | 3 | 4 | 5;
+			return {
+				dia,
+				inicio: asString(item.inicio),
+				fin: asString(item.fin),
+				asignaturaId: asString(item.asignaturaId) || undefined,
+				esDescanso: Boolean(item.esDescanso) || undefined,
+				etiqueta: asString(item.etiqueta) || undefined,
+			};
+		})
+		.filter((b) => Boolean(b.inicio && b.fin))
+		.sort((a, b) => (a.dia !== b.dia ? a.dia - b.dia : a.inicio.localeCompare(b.inicio)));
+
 	return {
 		curso: asString(fm.curso, def.curso),
 		evaluacionActual: normalizeEvaluacionId(fm.evaluacionActual),
 		evaluaciones,
 		festivos,
+		horario,
 	};
 }
 
@@ -165,7 +193,7 @@ function buildConfigNote(): string {
 	const evalLines = def.evaluaciones
 		.map((e) => `  - id: ${typeof e.id === "number" ? e.id : JSON.stringify(e.id)}\n    inicio: ""\n    fin: ""`)
 		.join("\n");
-	return `---\ncurso: ${serializeYamlScalar(def.curso)}\nevaluacionActual: 1\nevaluaciones:\n${evalLines}\nfestivos: []\n---\n\nConfiguración de Agenda Instituto.\n`;
+	return `---\ncurso: ${serializeYamlScalar(def.curso)}\nevaluacionActual: 1\nevaluaciones:\n${evalLines}\nfestivos: []\nhorario: []\n---\n\nConfiguración de Agenda Instituto.\n`;
 }
 
 function buildListNote(key: string, titulo: string): string {
@@ -349,6 +377,108 @@ export class DataService {
 		await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
 			if (!Array.isArray(fm.festivos)) return;
 			fm.festivos = (fm.festivos as Record<string, unknown>[]).filter((x) => !x || x.id !== id);
+		});
+		this.configCache = null;
+	}
+
+	async saveHorario(horario: BloqueHorario[]): Promise<void> {
+		const file = await this.requireFile(this.getPaths().config);
+		await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+			fm.horario = horario.map((b) => {
+				const clean: Record<string, unknown> = {
+					dia: b.dia,
+					inicio: b.inicio,
+					fin: b.fin,
+				};
+				if (b.asignaturaId) clean.asignaturaId = b.asignaturaId;
+				if (b.esDescanso) clean.esDescanso = true;
+				if (b.etiqueta) clean.etiqueta = b.etiqueta;
+				return clean;
+			});
+		});
+		this.configCache = null;
+	}
+
+	async aplicarPreset2627(): Promise<{ asigCreadas: number }> {
+		const asigFile = await this.requireFile(this.getPaths().asignaturas);
+		let asigCreadas = 0;
+
+		await this.app.fileManager.processFrontMatter(asigFile, (fm: Record<string, unknown>) => {
+			const list = Array.isArray(fm.asignaturas) ? [...(fm.asignaturas as Record<string, unknown>[])] : [];
+			for (const preset of ASIGNATURAS_PRESET_2627) {
+				const exists = list.some((x) => x && x.id === preset.id);
+				if (!exists) {
+					list.push({
+						id: preset.id,
+						nombre: preset.nombre,
+						abrev: preset.abrev,
+						color: preset.color,
+					});
+					asigCreadas += 1;
+				}
+			}
+			fm.asignaturas = list;
+		});
+		this.asignaturasCache = null;
+
+		const cfgFile = await this.requireFile(this.getPaths().config);
+		await this.app.fileManager.processFrontMatter(cfgFile, (fm: Record<string, unknown>) => {
+			fm.curso = CURSO_PRESET_2627;
+
+			const evals = Array.isArray(fm.evaluaciones)
+				? [...(fm.evaluaciones as Record<string, unknown>[])]
+				: defaultEvaluaciones().map((e) => ({ id: e.id, inicio: "", fin: "" }));
+			const eval1 = evals.find((e) => e && (e.id === 1 || e.id === "1"));
+			if (eval1) {
+				if (!eval1.inicio) eval1.inicio = INICIO_CURSO_2627;
+			} else {
+				evals.unshift({ id: 1, inicio: INICIO_CURSO_2627, fin: "" });
+			}
+			fm.evaluaciones = evals;
+
+			const festivos = Array.isArray(fm.festivos) ? [...(fm.festivos as Record<string, unknown>[])] : [];
+			for (const fp of FESTIVOS_PRESET_2627) {
+				if (!festivos.some((x) => x && x.id === fp.id)) {
+					const clean: Record<string, unknown> = {
+						id: fp.id,
+						inicio: fp.inicio,
+						motivo: fp.motivo,
+					};
+					if (fp.fin) clean.fin = fp.fin;
+					festivos.push(clean);
+				}
+			}
+			fm.festivos = festivos;
+
+			fm.horario = HORARIO_PRESET_2627.map((b) => {
+				const clean: Record<string, unknown> = {
+					dia: b.dia,
+					inicio: b.inicio,
+					fin: b.fin,
+				};
+				if (b.asignaturaId) clean.asignaturaId = b.asignaturaId;
+				if (b.esDescanso) clean.esDescanso = true;
+				if (b.etiqueta) clean.etiqueta = b.etiqueta;
+				return clean;
+			});
+		});
+		this.configCache = null;
+
+		return { asigCreadas };
+	}
+
+	async iniciarNuevoCurso(nuevoCurso: string): Promise<void> {
+		const file = await this.requireFile(this.getPaths().config);
+		await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+			fm.curso = nuevoCurso.trim();
+			fm.evaluacionActual = 1;
+			fm.evaluaciones = defaultEvaluaciones().map((e) => ({
+				id: e.id,
+				inicio: "",
+				fin: "",
+			}));
+			fm.festivos = [];
+			fm.horario = [];
 		});
 		this.configCache = null;
 	}

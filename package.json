@@ -1,6 +1,6 @@
 {
 	"name": "agenda-insti",
-	"version": "0.2.0-beta",
+	"version": "0.3.0-beta",
 	"description": "Plugin local de Obsidian para control de instituto (calendario, tareas y exámenes)",
 	"main": "main.js",
 	"type": "module",

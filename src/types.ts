@@ -15,6 +15,15 @@ export interface FestivoRango {
 	motivo: string;
 }
 
+export interface BloqueHorario {
+	dia: 1 | 2 | 3 | 4 | 5; // 1=lunes ... 5=viernes
+	inicio: string; // HH:MM
+	fin: string; // HH:MM
+	asignaturaId?: string;
+	esDescanso?: boolean;
+	etiqueta?: string;
+}
+
 export interface Asignatura {
 	id: string;
 	nombre: string;
@@ -51,6 +60,7 @@ export interface ConfigCurso {
 	evaluacionActual: EvaluacionId;
 	evaluaciones: EvaluacionConfig[];
 	festivos: FestivoRango[];
+	horario: BloqueHorario[];
 }
 
 export interface MediaResumen {
