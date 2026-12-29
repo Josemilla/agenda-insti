@@ -18,11 +18,14 @@ import {
 	diasHasta,
 	formatFechaConAnio,
 	formatFechaCorta,
+	formatFechaLarga,
 	generarId,
 	getFestivoEnFecha,
 	getMonthGrid,
+	horaActualHHMM,
 	hoyISO,
 	parseISODate,
+	proximoDiaLectivo,
 } from "../services/calendar";
 import { DataService } from "../services/dataService";
 import { calcularMedia, esAprobado, formatearNota, sumaPesos } from "../services/grades";
@@ -41,7 +44,7 @@ interface InstiViewState {
 
 export class InstiView extends ItemView {
 	private data: DataService;
-	private activeTab: TabId = "calendario";
+	private activeTab: TabId = "hoy";
 	private contentElArea: HTMLElement | null = null;
 	private ready = false;
 
@@ -167,6 +170,9 @@ export class InstiView extends ItemView {
 		const body = card.createDiv({ cls: "ins-body" });
 
 		switch (this.activeTab) {
+			case "hoy":
+				this.renderHoy(body, headerActions);
+				break;
 			case "calendario":
 				this.renderCalendario(body, headerActions);
 				break;
@@ -209,6 +215,132 @@ export class InstiView extends ItemView {
 
 		const footer = bar.createDiv({ cls: "ins-credit-row" });
 		footer.createSpan({ cls: "ins-credit", text: `v${PLUGIN_VERSION} · agenda-insti` });
+	}
+
+	// =========================================================================
+	// 0. HOY
+	// =========================================================================
+	private renderHoy(body: HTMLElement, headerActions: HTMLElement): void {
+		const cfg = this.data.getConfig();
+		const asignaturas = this.data.getAsignaturas();
+		const asigMap = this.getAsignaturaMap(asignaturas);
+		const tareas = this.data.getTareas();
+		const examenes = this.data.getExamenes();
+		const today = hoyISO();
+		const evalActiva = detectarEvaluacionPorFecha(today, cfg.evaluaciones) ?? cfg.evaluacionActual;
+		const festivoHoy = getFestivoEnFecha(today, cfg.festivos);
+
+		const btnAddT = headerActions.createEl("button", {
+			cls: "ins-btn ins-btn-sm ins-btn-tinted-c2",
+			text: "+ Tarea",
+			attr: { type: "button" },
+		});
+		btnAddT.addEventListener("click", () => this.openTareaModal(null, today));
+
+		const btnAddE = headerActions.createEl("button", {
+			cls: "ins-btn ins-btn-sm ins-btn-tinted-c3",
+			text: "+ Evaluable",
+			attr: { type: "button" },
+		});
+		btnAddE.addEventListener("click", () => this.openExamenModal(null, today));
+
+		// Cabecera del día
+		const hero = body.createDiv({ cls: "ins-hoy-hero" });
+		const heroLeft = hero.createDiv({ cls: "ins-hoy-hero-left" });
+		heroLeft.createDiv({ cls: "ins-hoy-date", text: formatFechaLarga(today) });
+		const metaLine = heroLeft.createDiv({ cls: "ins-hoy-meta" });
+		metaLine.createSpan({ cls: "ins-pill ins-pill-soft", text: getEvalLabel(evalActiva) });
+		metaLine.createSpan({ text: ` · Curso ${cfg.curso}` });
+
+		if (festivoHoy) {
+			const nextISO = proximoDiaLectivo(today, cfg.festivos);
+			const extra = nextISO ? ` · vuelta el ${formatFechaCorta(nextISO)}` : "";
+			body.createDiv({
+				cls: "ins-banner-festivo",
+				text: `No lectivo: ${festivoHoy.motivo}${extra}`,
+			});
+		}
+
+		// Clases de hoy (o próximo día lectivo)
+		const cardClases = body.createDiv({ cls: "ins-hoy-card" });
+		const dtHoy = parseISODate(today);
+		const dowHoy = dtHoy ? dtHoy.getDay() : 0;
+		const esNoLectivo = Boolean(festivoHoy) || dowHoy === 0 || dowHoy === 6;
+
+		if (esNoLectivo) {
+			const nextISO = proximoDiaLectivo(today, cfg.festivos);
+			const head = cardClases.createDiv({ cls: "ins-section-head" });
+			head.createDiv({ cls: "ins-section-title", text: "Clases" });
+			if (nextISO) {
+				head.createSpan({ cls: "ins-row-meta", text: `Próximo lectivo: ${formatFechaCorta(nextISO)}` });
+			}
+			cardClases.createDiv({
+				cls: "ins-empty-inline",
+				text: festivoHoy
+					? `Hoy es día no lectivo (${festivoHoy.motivo}).`
+					: "Hoy es fin de semana, no hay clases.",
+			});
+			if (nextISO && cfg.horario.length > 0) {
+				this.renderHorarioDia(cardClases, nextISO, cfg.horario, asigMap, false, false, `Próximo día · ${formatFechaLarga(nextISO)}`);
+			}
+		} else {
+			this.renderHorarioDia(cardClases, today, cfg.horario, asigMap, false, true, "Clases de hoy");
+		}
+
+		// Tareas de hoy y atrasadas
+		const cardTareas = body.createDiv({ cls: "ins-hoy-card" });
+		const tHead = cardTareas.createDiv({ cls: "ins-section-head" });
+		tHead.createDiv({ cls: "ins-section-title", text: "Tareas para hoy y atrasadas" });
+		const linkTareas = tHead.createEl("button", {
+			cls: "ins-link-btn",
+			text: "Ver todas",
+			attr: { type: "button" },
+		});
+		linkTareas.addEventListener("click", () => this.setActiveTab("tareas"));
+
+		const tareasHoy = tareas
+			.filter((t) => {
+				if (t.completada) return false;
+				const d = diasHasta(t.fechaEntrega, today);
+				return d !== null && d <= 0;
+			})
+			.sort((a, b) => a.fechaEntrega.localeCompare(b.fechaEntrega));
+
+		if (tareasHoy.length === 0) {
+			cardTareas.createDiv({ cls: "ins-empty-inline", text: "No tienes tareas pendientes para hoy ni atrasadas." });
+		} else {
+			const list = cardTareas.createDiv({ cls: "ins-list" });
+			for (const t of tareasHoy) {
+				this.renderTareaRow(list, t, asigMap);
+			}
+		}
+
+		// Próximos exámenes / evaluables (hoy + 7 días)
+		const cardEx = body.createDiv({ cls: "ins-hoy-card" });
+		const eHead = cardEx.createDiv({ cls: "ins-section-head" });
+		eHead.createDiv({ cls: "ins-section-title", text: "Próximos evaluables (7 días)" });
+		const linkEx = eHead.createEl("button", {
+			cls: "ins-link-btn",
+			text: "Ver todos",
+			attr: { type: "button" },
+		});
+		linkEx.addEventListener("click", () => this.setActiveTab("examenes"));
+
+		const exProx = examenes
+			.filter((e) => {
+				const d = diasHasta(e.fecha, today);
+				return d !== null && d >= 0 && d <= 7;
+			})
+			.sort((a, b) => a.fecha.localeCompare(b.fecha));
+
+		if (exProx.length === 0) {
+			cardEx.createDiv({ cls: "ins-empty-inline", text: "Sin exámenes ni entregas evaluables en los próximos 7 días." });
+		} else {
+			const list = cardEx.createDiv({ cls: "ins-list" });
+			for (const ex of exProx) {
+				this.renderExamenRow(list, ex, asigMap);
+			}
+		}
 	}
 
 	// =========================================================================
@@ -379,9 +511,11 @@ export class InstiView extends ItemView {
 		horario: import("../types").BloqueHorario[],
 		asigMap: Map<string, Asignatura>,
 		esFestivo: boolean,
+		highlightNow = false,
+		titulo = "Horario del día",
 	): void {
 		const box = parent.createDiv({ cls: "ins-horario-box" });
-		box.createDiv({ cls: "ins-horario-head", text: "Horario del día" });
+		box.createDiv({ cls: "ins-horario-head", text: titulo });
 
 		if (esFestivo) {
 			box.createDiv({ cls: "ins-empty-inline", text: "Sin clases (día no lectivo / vacaciones)." });
@@ -409,9 +543,21 @@ export class InstiView extends ItemView {
 			return;
 		}
 
+		const nowHHMM = highlightNow ? horaActualHHMM() : "";
+		let nextMarked = false;
+
 		const list = box.createDiv({ cls: "ins-horario-list" });
 		for (const b of bloques) {
-			const row = list.createDiv({ cls: `ins-horario-row${b.esDescanso ? " is-descanso" : ""}` });
+			const isNow = highlightNow && nowHHMM >= b.inicio && nowHHMM < b.fin;
+			const isNext = highlightNow && !isNow && !nextMarked && nowHHMM < b.inicio && !b.esDescanso;
+			if (isNext) nextMarked = true;
+
+			const cls = ["ins-horario-row"];
+			if (b.esDescanso) cls.push("is-descanso");
+			if (isNow) cls.push("is-now");
+			if (isNext) cls.push("is-next");
+
+			const row = list.createDiv({ cls: cls.join(" ") });
 			row.createSpan({ cls: "ins-horario-time", text: `${b.inicio}–${b.fin}` });
 			if (b.esDescanso) {
 				row.createSpan({ cls: "ins-horario-label", text: b.etiqueta || "DESCANSO" });
@@ -422,6 +568,11 @@ export class InstiView extends ItemView {
 					cls: "ins-horario-label",
 					text: asig?.nombre ?? b.etiqueta ?? "Sin asignatura",
 				});
+			}
+			if (isNow) {
+				row.createSpan({ cls: "ins-horario-tag is-now", text: "Ahora" });
+			} else if (isNext) {
+				row.createSpan({ cls: "ins-horario-tag", text: "Siguiente" });
 			}
 		}
 	}

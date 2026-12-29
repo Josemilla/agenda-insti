@@ -1,7 +1,7 @@
 import type { EvaluacionId, TipoEvaluable } from "./types";
 
 export const VIEW_TYPE_INSTI = "agenda-insti-view";
-export const PLUGIN_VERSION = "0.3.0-beta";
+export const PLUGIN_VERSION = "0.4.0-beta";
 export const DEFAULT_BASE_DIR = "Agenda Instituto";
 
 export const MESES = [
@@ -36,7 +36,7 @@ export const MESES_CORTOS = [
 
 export const DIAS_SEMANA_CORTOS = ["L", "M", "X", "J", "V", "S", "D"] as const;
 
-export type TabId = "calendario" | "tareas" | "examenes" | "asignaturas" | "ajustes";
+export type TabId = "hoy" | "calendario" | "tareas" | "examenes" | "asignaturas" | "ajustes";
 
 export interface TabDefinition {
 	id: TabId;
@@ -76,6 +76,7 @@ export const COLORES_ASIGNATURA = [
 ] as const;
 
 export const ICONS = {
+	hoy: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`,
 	calendario: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg>`,
 	tareas: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="6" height="6" rx="1"/><path d="m3 17 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></svg>`,
 	examenes: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="m9 15 2 2 4-4"/></svg>`,
@@ -84,6 +85,7 @@ export const ICONS = {
 } as const;
 
 export const MAIN_TABS: TabDefinition[] = [
+	{ id: "hoy", label: "Hoy", shortLabel: "Hoy", iconSvg: ICONS.hoy, colorClass: "is-nav-6" },
 	{ id: "calendario", label: "Calendario", shortLabel: "Cal", iconSvg: ICONS.calendario, colorClass: "is-nav-1" },
 	{ id: "tareas", label: "Tareas", shortLabel: "Tareas", iconSvg: ICONS.tareas, colorClass: "is-nav-2" },
 	{ id: "examenes", label: "Exámenes", shortLabel: "Exám.", iconSvg: ICONS.examenes, colorClass: "is-nav-3" },

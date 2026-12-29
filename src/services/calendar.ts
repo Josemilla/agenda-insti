@@ -1,5 +1,15 @@
-import { MESES_CORTOS } from "../constants";
+import { MESES, MESES_CORTOS } from "../constants";
 import type { EvaluacionConfig, EvaluacionId, FestivoRango } from "../types";
+
+const DIAS_SEMANA_LARGOS = [
+	"domingo",
+	"lunes",
+	"martes",
+	"miércoles",
+	"jueves",
+	"viernes",
+	"sábado",
+] as const;
 
 export function pad2(n: number): string {
 	return String(n).padStart(2, "0");
@@ -34,6 +44,34 @@ export function formatFechaConAnio(iso: string): string {
 	const dt = parseISODate(iso);
 	if (!dt) return iso;
 	return `${dt.getDate()} ${MESES_CORTOS[dt.getMonth()]} ${dt.getFullYear()}`;
+}
+
+export function formatFechaLarga(iso: string): string {
+	const dt = parseISODate(iso);
+	if (!dt) return iso;
+	const dia = DIAS_SEMANA_LARGOS[dt.getDay()];
+	return `${dia.charAt(0).toUpperCase()}${dia.slice(1)}, ${dt.getDate()} de ${MESES[dt.getMonth()]}`;
+}
+
+export function horaActualHHMM(): string {
+	const now = new Date();
+	return `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+}
+
+/**
+ * Busca el siguiente día lectivo (lunes–viernes no festivo) a partir de refISO (sin incluir refISO).
+ */
+export function proximoDiaLectivo(refISO: string, festivos: FestivoRango[], maxDias = 60): string | null {
+	const base = parseISODate(refISO);
+	if (!base) return null;
+	for (let i = 1; i <= maxDias; i++) {
+		const dt = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i);
+		const dow = dt.getDay();
+		if (dow === 0 || dow === 6) continue;
+		const iso = toISODate(dt);
+		if (!getFestivoEnFecha(iso, festivos)) return iso;
+	}
+	return null;
 }
 
 export function diasHasta(iso: string, refISO: string = hoyISO()): number | null {
