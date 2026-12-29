@@ -1,7 +1,7 @@
 import type { EvaluacionId, TipoEvaluable } from "./types";
 
 export const VIEW_TYPE_INSTI = "agenda-insti-view";
-export const PLUGIN_VERSION = "0.4.0-beta";
+export const PLUGIN_VERSION = "0.5.0-beta";
 export const DEFAULT_BASE_DIR = "Agenda Instituto";
 
 export const MESES = [

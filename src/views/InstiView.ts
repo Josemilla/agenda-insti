@@ -354,7 +354,23 @@ export class InstiView extends ItemView {
 		const examenes = this.data.getExamenes();
 		const today = hoyISO();
 
-		const btnHoy = headerActions.createEl("button", {
+		// Control de mes arriba a la derecha: <- Hoy ->
+		const navGroup = headerActions.createDiv({ cls: "ins-cal-ctrl" });
+		const prevBtn = navGroup.createEl("button", {
+			cls: "ins-icon-btn",
+			attr: { type: "button", "aria-label": "Mes anterior", title: "Mes anterior" },
+		});
+		addIcon(prevBtn, "chevronLeft");
+		prevBtn.addEventListener("click", () => {
+			this.calMonth -= 1;
+			if (this.calMonth < 0) {
+				this.calMonth = 11;
+				this.calYear -= 1;
+			}
+			this.renderCurrentTab();
+		});
+
+		const btnHoy = navGroup.createEl("button", {
 			cls: "ins-btn ins-btn-ghost ins-btn-sm",
 			text: "Hoy",
 			attr: { type: "button" },
@@ -367,29 +383,9 @@ export class InstiView extends ItemView {
 			this.renderCurrentTab();
 		});
 
-		// Navegación de mes
-		const calNav = body.createDiv({ cls: "ins-cal-nav" });
-		const prevBtn = calNav.createEl("button", {
+		const nextBtn = navGroup.createEl("button", {
 			cls: "ins-icon-btn",
-			attr: { type: "button", "aria-label": "Mes anterior" },
-		});
-		addIcon(prevBtn, "chevronLeft");
-		prevBtn.addEventListener("click", () => {
-			this.calMonth -= 1;
-			if (this.calMonth < 0) {
-				this.calMonth = 11;
-				this.calYear -= 1;
-			}
-			this.renderCurrentTab();
-		});
-
-		const label = calNav.createDiv({ cls: "ins-cal-month-label" });
-		const nombreMes = MESES[this.calMonth];
-		label.setText(`${nombreMes.charAt(0).toUpperCase()}${nombreMes.slice(1)} ${this.calYear}`);
-
-		const nextBtn = calNav.createEl("button", {
-			cls: "ins-icon-btn",
-			attr: { type: "button", "aria-label": "Mes siguiente" },
+			attr: { type: "button", "aria-label": "Mes siguiente", title: "Mes siguiente" },
 		});
 		addIcon(nextBtn, "chevronRight");
 		nextBtn.addEventListener("click", () => {
@@ -400,6 +396,12 @@ export class InstiView extends ItemView {
 			}
 			this.renderCurrentTab();
 		});
+
+		// Nombre del mes
+		const calNav = body.createDiv({ cls: "ins-cal-nav" });
+		const label = calNav.createDiv({ cls: "ins-cal-month-label" });
+		const nombreMes = MESES[this.calMonth];
+		label.setText(`${nombreMes.charAt(0).toUpperCase()}${nombreMes.slice(1)} ${this.calYear}`);
 
 		// Cabecera días de la semana
 		const grid = body.createDiv({ cls: "ins-cal-grid" });
@@ -426,20 +428,18 @@ export class InstiView extends ItemView {
 			});
 			el.createSpan({ cls: "ins-cal-day-num", text: String(cell.day) });
 
-			const dots = el.createDiv({ cls: "ins-cal-dots" });
-			const maxDots = 4;
-			let count = 0;
-			for (const ex of dayExamenes) {
-				if (count >= maxDots) break;
-				const dot = dots.createSpan({ cls: "ins-cal-dot is-examen" });
-				dot.style.backgroundColor = asigMap.get(ex.asignaturaId)?.color || "var(--ins-c3)";
-				count++;
+			const marks = el.createDiv({ cls: "ins-cal-marks" });
+			if (dayExamenes.length > 0) {
+				const m = marks.createSpan({ cls: "ins-cal-mark is-examen" });
+				m.title = `${dayExamenes.length} evaluable${dayExamenes.length === 1 ? "" : "s"}`;
+				addIcon(m, "examen");
+				if (dayExamenes.length > 1) m.createSpan({ text: String(dayExamenes.length) });
 			}
-			for (const t of dayTareas) {
-				if (count >= maxDots) break;
-				const dot = dots.createSpan({ cls: "ins-cal-dot" });
-				dot.style.backgroundColor = asigMap.get(t.asignaturaId)?.color || "var(--ins-c2)";
-				count++;
+			if (dayTareas.length > 0) {
+				const m = marks.createSpan({ cls: "ins-cal-mark is-tarea" });
+				m.title = `${dayTareas.length} tarea${dayTareas.length === 1 ? "" : "s"}`;
+				addIcon(m, "tarea");
+				if (dayTareas.length > 1) m.createSpan({ text: String(dayTareas.length) });
 			}
 
 			el.addEventListener("click", () => {

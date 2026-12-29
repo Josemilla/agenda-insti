@@ -252,17 +252,39 @@
 }
 
 /* ================= CALENDARIO ================= */
+.ins-cal-ctrl {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px;
+	border-radius: 9px;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+}
+
+.ins-cal-ctrl button.ins-btn-sm {
+	height: 24px;
+	padding: 0 8px;
+	border: none;
+	background: transparent;
+}
+
+.ins-cal-ctrl button.ins-icon-btn {
+	width: 24px;
+	height: 24px;
+}
+
 .ins-cal-nav {
 	display: flex;
 	align-items: center;
-	justify-content: space-between;
+	justify-content: flex-start;
 	gap: 8px;
-	padding: 2px 2px 4px;
+	padding: 0 2px 2px;
 }
 
 .ins-cal-month-label {
-	font-size: 0.98rem;
-	font-weight: 700;
+	font-size: 1.05rem;
+	font-weight: 800;
 	letter-spacing: -0.01em;
 }
 
@@ -285,9 +307,9 @@
 	flex-direction: column;
 	align-items: center;
 	justify-content: space-between;
-	height: 44px;
-	padding: 5px 2px 4px;
-	border-radius: 9px;
+	height: 54px;
+	padding: 6px 2px 5px;
+	border-radius: 10px;
 	border: 1px solid var(--background-modifier-border);
 	background: var(--background-primary);
 	color: var(--text-normal);
@@ -317,29 +339,39 @@
 }
 
 .ins-cal-day-num {
-	font-size: 0.82rem;
+	font-size: 1.05rem;
 	line-height: 1;
-	font-weight: 600;
+	font-weight: 700;
 }
 
-.ins-cal-dots {
+.ins-cal-marks {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	gap: 3px;
-	min-height: 7px;
+	gap: 4px;
+	min-height: 14px;
 }
 
-.ins-cal-dot {
-	width: 5px;
-	height: 5px;
-	border-radius: 50%;
+.ins-cal-mark {
+	display: inline-flex;
+	align-items: center;
+	gap: 1px;
+	font-size: 0.65rem;
+	font-weight: 800;
+	line-height: 1;
 }
 
-.ins-cal-dot.is-examen {
-	width: 6px;
-	height: 6px;
-	border-radius: 2px;
+.ins-cal-mark .ins-ico {
+	width: 12px;
+	height: 12px;
+}
+
+.ins-cal-mark.is-tarea {
+	color: var(--ins-c2);
+}
+
+.ins-cal-mark.is-examen {
+	color: var(--ins-c3);
 }
 
 .ins-day-detail {
@@ -873,27 +905,27 @@
 
 /* ================= ASIGNATURAS ================= */
 .ins-asig-grid {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-	gap: 8px;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
 }
 
 .ins-asig-card {
 	--ins-asig-c: #0ea5e9;
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
-	padding: 11px 12px;
-	border-radius: 12px;
-	background: var(--background-primary);
-	border: 1px solid var(--background-modifier-border);
-	border-left: 4px solid var(--ins-asig-c);
+	gap: 10px;
+	padding: 14px 16px;
+	border-radius: 13px;
+	background: color-mix(in srgb, var(--ins-asig-c) 8%, var(--background-primary));
+	border: 1px solid color-mix(in srgb, var(--ins-asig-c) 26%, var(--background-modifier-border));
+	border-left: 5px solid var(--ins-asig-c);
 }
 
 .ins-asig-card-top {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: 10px;
 }
 
 .ins-asig-card-title {
@@ -902,15 +934,15 @@
 }
 
 .ins-asig-name {
-	font-size: 0.92rem;
-	font-weight: 700;
+	font-size: 1.02rem;
+	font-weight: 800;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 
 .ins-asig-sub {
-	font-size: 0.74rem;
+	font-size: 0.78rem;
 	color: var(--text-muted);
 }
 
@@ -918,12 +950,12 @@
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 6px;
+	gap: 8px;
 	flex-wrap: wrap;
-	font-size: 0.74rem;
+	font-size: 0.8rem;
 	color: var(--text-muted);
-	padding-top: 6px;
-	border-top: 1px dashed var(--background-modifier-border);
+	padding-top: 8px;
+	border-top: 1px dashed color-mix(in srgb, var(--ins-asig-c) 28%, var(--background-modifier-border));
 }
 
 .ins-asig-media {
