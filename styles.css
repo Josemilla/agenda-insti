@@ -517,12 +517,14 @@
 }
 
 .ins-horario-row.is-now {
-	border-color: var(--ins-c6);
-	background: color-mix(in srgb, var(--ins-c6) 14%, var(--background-primary));
+	border-color: var(--ins-asig-c, var(--ins-c6));
+	border-left-color: var(--ins-asig-c, var(--ins-c6));
+	background: color-mix(in srgb, var(--ins-asig-c, var(--ins-c6)) 16%, var(--background-primary));
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ins-asig-c, var(--ins-c6)) 35%, transparent);
 }
 
 .ins-horario-row.is-next {
-	border-color: color-mix(in srgb, var(--ins-c1) 45%, var(--background-modifier-border));
+	border-color: color-mix(in srgb, var(--ins-asig-c, var(--ins-c1)) 45%, var(--background-modifier-border));
 }
 
 .ins-horario-tag {
@@ -562,37 +564,43 @@
 .ins-horario-list {
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
+	gap: 7px;
 }
 
 .ins-horario-row {
+	--ins-asig-c: #64748b;
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	padding: 5px 8px;
-	border-radius: 8px;
-	background: var(--background-secondary);
-	border: 1px solid var(--background-modifier-border);
-	font-size: 0.8rem;
+	gap: 10px;
+	padding: 11px 13px;
+	border-radius: 11px;
+	background: color-mix(in srgb, var(--ins-asig-c) 8%, var(--background-primary));
+	border: 1px solid color-mix(in srgb, var(--ins-asig-c) 24%, var(--background-modifier-border));
+	border-left: 5px solid var(--ins-asig-c);
+	font-size: 0.9rem;
 }
 
 .ins-horario-row.is-descanso {
+	padding: 6px 12px;
+	border-radius: 9px;
 	background: transparent;
-	border-style: dashed;
+	border: 1px dashed var(--background-modifier-border);
+	border-left: 1px dashed var(--background-modifier-border);
 	color: var(--text-faint);
+	font-size: 0.78rem;
 }
 
 .ins-horario-time {
 	font-variant-numeric: tabular-nums;
 	font-weight: 700;
-	font-size: 0.74rem;
+	font-size: 0.76rem;
 	color: var(--text-muted);
-	min-width: 78px;
+	min-width: 82px;
 	flex-shrink: 0;
 }
 
 .ins-horario-label {
-	font-weight: 600;
+	font-weight: 700;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;

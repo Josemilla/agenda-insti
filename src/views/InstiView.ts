@@ -613,6 +613,10 @@ export class InstiView extends ItemView {
 			if (isNext) cls.push("is-next");
 
 			const row = list.createDiv({ cls: cls.join(" ") });
+			if (!b.esDescanso) {
+				const asigColor = (b.asignaturaId ? asigMap.get(b.asignaturaId)?.color : undefined) || "#64748b";
+				row.style.setProperty("--ins-asig-c", asigColor);
+			}
 			row.createSpan({ cls: "ins-horario-time", text: `${b.inicio}–${b.fin}` });
 			if (b.esDescanso) {
 				row.createSpan({ cls: "ins-horario-label", text: b.etiqueta || "DESCANSO" });

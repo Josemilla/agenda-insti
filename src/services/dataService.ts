@@ -274,6 +274,37 @@ export class DataService {
 				buildListNote("examenes", "Exámenes, trabajos, prácticas y calificaciones."),
 			);
 		}
+		await this.migrarAbrevsPreset();
+	}
+
+	private async migrarAbrevsPreset(): Promise<void> {
+		const asigFile = this.getFile(this.getPaths().asignaturas);
+		if (!asigFile) return;
+		const oldAbrevs: Record<string, string> = {
+			gh: "GH",
+			pe: "PE",
+			cc: "CC",
+			bg: "BG",
+			ae: "AE",
+		};
+		const current = this.readFrontmatter(asigFile);
+		const list = current && Array.isArray(current.asignaturas) ? current.asignaturas : [];
+		const needsMigration = list.some(
+			(x) => x && typeof x === "object" && oldAbrevs[(x as Record<string, unknown>).id as string] === (x as Record<string, unknown>).abrev,
+		);
+		if (!needsMigration) return;
+
+		await this.app.fileManager.processFrontMatter(asigFile, (fm: Record<string, unknown>) => {
+			if (!Array.isArray(fm.asignaturas)) return;
+			for (const item of fm.asignaturas as Record<string, unknown>[]) {
+				if (!item) continue;
+				const preset = ASIGNATURAS_PRESET_2627.find((p) => p.id === item.id);
+				if (preset && oldAbrevs[preset.id] && item.abrev === oldAbrevs[preset.id]) {
+					item.abrev = preset.abrev;
+				}
+			}
+		});
+		this.asignaturasCache = null;
 	}
 
 	private readFrontmatter(file: TFile): Record<string, unknown> | undefined {
