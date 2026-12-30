@@ -109,6 +109,18 @@ export function getCumpleanosEnFecha(iso: string, cumpleanos: Cumpleanos[]): Cum
 	return cumpleanos.filter((c) => c.fecha && c.fecha.length >= 10 && c.fecha.slice(5, 10) === mmdd);
 }
 
+/**
+ * Calcula cuántos años cumple en la fecha `refISO` a partir de `fechaNacISO` (YYYY-MM-DD).
+ * Devuelve null si la fecha no es válida o si el año de nacimiento es >= año de referencia.
+ */
+export function calcularEdadEnFecha(fechaNacISO: string, refISO: string): number | null {
+	const nac = parseISODate(fechaNacISO);
+	const ref = parseISODate(refISO);
+	if (!nac || !ref) return null;
+	const edad = ref.getFullYear() - nac.getFullYear();
+	return edad > 0 ? edad : null;
+}
+
 export function detectarEvaluacionPorFecha(
 	iso: string,
 	evaluaciones: EvaluacionConfig[],

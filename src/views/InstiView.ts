@@ -21,6 +21,7 @@ import {
 	VIEW_TYPE_INSTI,
 } from "../constants";
 import {
+	calcularEdadEnFecha,
 	detectarEvaluacionPorFecha,
 	diasHasta,
 	formatFechaConAnio,
@@ -369,7 +370,9 @@ export class InstiView extends ItemView {
 		for (const c of cumplesHoy) {
 			const ban = body.createDiv({ cls: "ins-banner-cumple" });
 			addIcon(ban, "cumpleanos");
-			ban.createSpan({ text: `Cumpleaños: ${c.nombre}${c.nota ? ` · ${c.nota}` : ""}` });
+			const edad = calcularEdadEnFecha(c.fecha, today);
+			const edadTxt = edad !== null ? ` (${edad} años)` : "";
+			ban.createSpan({ text: `Cumpleaños: ${c.nombre}${edadTxt}${c.nota ? ` · ${c.nota}` : ""}` });
 		}
 
 		// Clases de hoy (o próximo día lectivo)
@@ -556,7 +559,12 @@ export class InstiView extends ItemView {
 			}
 			if (dayCumples.length > 0) {
 				const m = marks.createSpan({ cls: "ins-cal-mark is-cumple" });
-				m.title = dayCumples.map((c) => `Cumpleaños: ${c.nombre}`).join(", ");
+				m.title = dayCumples
+					.map((c) => {
+						const edad = calcularEdadEnFecha(c.fecha, cell.iso);
+						return `Cumpleaños: ${c.nombre}${edad !== null ? ` (${edad} años)` : ""}`;
+					})
+					.join(", ");
 				addIcon(m, "cumpleanos");
 			}
 
@@ -608,7 +616,9 @@ export class InstiView extends ItemView {
 		for (const c of selCumples) {
 			const ban = detail.createDiv({ cls: "ins-banner-cumple" });
 			addIcon(ban, "cumpleanos");
-			ban.createSpan({ text: `Cumpleaños: ${c.nombre}${c.nota ? ` · ${c.nota}` : ""}` });
+			const edad = calcularEdadEnFecha(c.fecha, this.selectedDateISO);
+			const edadTxt = edad !== null ? ` (${edad} años)` : "";
+			ban.createSpan({ text: `Cumpleaños: ${c.nombre}${edadTxt}${c.nota ? ` · ${c.nota}` : ""}` });
 		}
 
 		const selExamenes = examenes.filter((e) => e.fecha === this.selectedDateISO);
@@ -1420,9 +1430,11 @@ export class InstiView extends ItemView {
 				addIcon(row, "cumpleanos", "ins-row-type-ico is-cumple");
 				const main = row.createDiv({ cls: "ins-row-main" });
 				main.createDiv({ cls: "ins-row-title", text: c.nombre });
+				const edadRef = calcularEdadEnFecha(c.fecha, hoyISO());
+				const edadTxt = edadRef !== null ? ` · cumple ${edadRef} años` : "";
 				main.createDiv({
 					cls: "ins-row-meta",
-					text: `${formatFechaCorta(c.fecha)}${c.nota ? ` · ${c.nota}` : ""}`,
+					text: `${formatFechaConAnio(c.fecha)}${edadTxt}${c.nota ? ` · ${c.nota}` : ""}`,
 				});
 
 				const actions = row.createDiv({ cls: "ins-row-actions" });
@@ -1904,10 +1916,14 @@ export class InstiView extends ItemView {
 		});
 
 		const fgFecha = modal.createDiv({ cls: "ins-field" });
-		fgFecha.createEl("label", { text: "Fecha (se repite cada año)" });
+		fgFecha.createEl("label", { text: "Fecha de nacimiento (se repite cada año)" });
 		const inpFecha = fgFecha.createEl("input", {
 			cls: "ins-input",
 			attr: { type: "date", value: existing?.fecha ?? this.selectedDateISO },
+		});
+		fgFecha.createDiv({
+			cls: "ins-row-meta",
+			text: "Pon el año de nacimiento para mostrar cuántos años cumple.",
 		});
 
 		const fgNota = modal.createDiv({ cls: "ins-field" });
