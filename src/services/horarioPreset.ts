@@ -19,10 +19,61 @@ export const ASIGNATURAS_PRESET_2627: Asignatura[] = [
 
 export const FESTIVOS_PRESET_2627: FestivoRango[] = [
 	{
+		id: "f-fuenla-cristo-2026",
+		inicio: "2026-09-14",
+		motivo: "Santo Cristo de la Misericordia (Fuenlabrada)",
+	},
+	{
+		id: "f-nacional-2026",
+		inicio: "2026-10-12",
+		motivo: "Fiesta Nacional de España",
+	},
+	{
+		id: "f-santos-2026",
+		inicio: "2026-11-02",
+		motivo: "Día no lectivo (Todos los Santos)",
+	},
+	{
+		id: "f-constitucion-2026",
+		inicio: "2026-12-07",
+		motivo: "Día no lectivo (Constitución)",
+	},
+	{
+		id: "f-inmaculada-2026",
+		inicio: "2026-12-08",
+		motivo: "Inmaculada Concepción",
+	},
+	{
 		id: "f-navidad-2026",
 		inicio: "2026-12-23",
 		fin: "2027-01-10",
 		motivo: "Vacaciones de Navidad",
+	},
+	{
+		id: "f-carnaval-1-2027",
+		inicio: "2027-02-12",
+		motivo: "Carnaval (no lectivo)",
+	},
+	{
+		id: "f-carnaval-2-2027",
+		inicio: "2027-02-15",
+		motivo: "Carnaval (no lectivo)",
+	},
+	{
+		id: "f-fuenla-santa-juana-2027",
+		inicio: "2027-03-09",
+		motivo: "Santa Juana / Día de la Tortilla (Fuenlabrada)",
+	},
+	{
+		id: "f-semana-santa-2027",
+		inicio: "2027-03-19",
+		fin: "2027-03-29",
+		motivo: "Semana Santa",
+	},
+	{
+		id: "f-trabajo-2027",
+		inicio: "2027-05-01",
+		motivo: "Fiesta del Trabajo",
 	},
 ];
 

@@ -1,5 +1,11 @@
 import { ItemView, Notice, ViewStateResult, WorkspaceLeaf } from "obsidian";
-import { addIcon, addWatermark, bindConfirmButton, crearModal } from "../components/ui";
+import {
+	addIcon,
+	addWatermark,
+	bindConfirmButton,
+	crearModal,
+	crearSelectorAsignatura,
+} from "../components/ui";
 import {
 	COLORES_ASIGNATURA,
 	DIAS_SEMANA_CORTOS,
@@ -9,6 +15,7 @@ import {
 	MAIN_TABS,
 	MESES,
 	PLUGIN_VERSION,
+	RESULTADO_PERIODOS,
 	TabId,
 	TIPOS_EVALUABLE,
 	VIEW_TYPE_INSTI,
@@ -20,20 +27,24 @@ import {
 	formatFechaCorta,
 	formatFechaLarga,
 	generarId,
+	getCumpleanosEnFecha,
 	getFestivoEnFecha,
 	getMonthGrid,
 	horaActualHHMM,
 	hoyISO,
 	parseISODate,
 	proximoDiaLectivo,
+	tareaEnFecha,
 } from "../services/calendar";
 import { DataService } from "../services/dataService";
 import { calcularMedia, esAprobado, formatearNota, sumaPesos } from "../services/grades";
 import type {
 	Asignatura,
+	Cumpleanos,
 	EvaluacionId,
 	Examen,
 	FestivoRango,
+	ResultadoPeriodo,
 	Tarea,
 	TipoEvaluable,
 } from "../types";
@@ -67,6 +78,12 @@ export class InstiView extends ItemView {
 	private filtroExamenAsig = "";
 	private filtroExamenEstado: "todos" | "pendientes" | "calificados" = "todos";
 	private evalFiltroInicializado = false;
+
+	// Estado persistente de Resultados
+	private resultadoPeriodo: ResultadoPeriodo = 1;
+
+	// Historial de navegación para el botón Volver
+	private tabHistory: TabId[] = [];
 
 	constructor(leaf: WorkspaceLeaf) {
 		super(leaf);
@@ -132,12 +149,22 @@ export class InstiView extends ItemView {
 		this.renderCurrentTab();
 	}
 
-	private setActiveTab(tab: TabId): void {
+	private setActiveTab(tab: TabId, recordHistory = true): void {
 		if (this.activeTab === tab) return;
+		if (recordHistory) {
+			this.tabHistory.push(this.activeTab);
+			if (this.tabHistory.length > 20) this.tabHistory.shift();
+		}
 		this.activeTab = tab;
 		this.renderCurrentTab();
 		if (this.contentElArea) this.contentElArea.scrollTop = 0;
 		this.app.workspace.requestSaveLayout();
+	}
+
+	private goBackTab(): void {
+		const prev = this.tabHistory.pop();
+		if (!prev) return;
+		this.setActiveTab(prev, false);
 	}
 
 	private getAsignaturaMap(asignaturas: Asignatura[]): Map<string, Asignatura> {
@@ -167,12 +194,31 @@ export class InstiView extends ItemView {
 		addWatermark(card, def.iconSvg, "ins-wm-header");
 
 		const header = card.createDiv({ cls: "ins-header" });
-		const title = header.createDiv({ cls: "ins-title" });
+		const prevTab = this.tabHistory.length > 0 ? this.tabHistory[this.tabHistory.length - 1] : null;
+		const prevDef = prevTab ? MAIN_TABS.find((t) => t.id === prevTab) : null;
+		const backBtn = header.createEl("button", {
+			cls: "ins-btn ins-btn-ghost ins-btn-sm ins-back-btn",
+			attr: {
+				type: "button",
+				title: prevDef ? `Volver a ${prevDef.label}` : "Sin página anterior",
+				"aria-label": prevDef ? `Volver a ${prevDef.label}` : "Volver",
+			},
+		});
+		addIcon(backBtn, "back");
+		if (prevDef) {
+			backBtn.createSpan({ text: prevDef.shortLabel });
+			backBtn.addEventListener("click", () => this.goBackTab());
+		} else {
+			backBtn.disabled = true;
+			backBtn.addClass("is-disabled");
+		}
+
+		const title = header.createDiv({ cls: "ins-title ins-title-right" });
 		title.createSpan({ cls: "ins-title-muted", text: "agenda" });
 		title.createSpan({ cls: "ins-title-strong", text: def.label });
-		const headerActions = header.createDiv({ cls: "ins-header-actions" });
 
 		const body = card.createDiv({ cls: "ins-body" });
+		const headerActions = body.createDiv({ cls: "ins-page-actions" });
 
 		switch (this.activeTab) {
 			case "hoy":
@@ -187,6 +233,9 @@ export class InstiView extends ItemView {
 			case "examenes":
 				this.renderExamenes(body, headerActions);
 				break;
+			case "resultados":
+				this.renderResultados(body, headerActions);
+				break;
 			case "asignaturas":
 				this.renderAsignaturas(body, headerActions);
 				break;
@@ -194,6 +243,7 @@ export class InstiView extends ItemView {
 				this.renderAjustes(body, headerActions);
 				break;
 		}
+		if (headerActions.childElementCount === 0) headerActions.remove();
 
 		const bar = card.createDiv({ cls: "ins-bottom-bar" });
 		const nav = bar.createEl("nav", {
@@ -315,6 +365,13 @@ export class InstiView extends ItemView {
 			});
 		}
 
+		const cumplesHoy = getCumpleanosEnFecha(today, cfg.cumpleanos);
+		for (const c of cumplesHoy) {
+			const ban = body.createDiv({ cls: "ins-banner-cumple" });
+			addIcon(ban, "cumpleanos");
+			ban.createSpan({ text: `Cumpleaños: ${c.nombre}${c.nota ? ` · ${c.nota}` : ""}` });
+		}
+
 		// Clases de hoy (o próximo día lectivo)
 		const cardClases = body.createDiv({ cls: "ins-hoy-card" });
 		const dtHoy = parseISODate(today);
@@ -355,8 +412,9 @@ export class InstiView extends ItemView {
 		const tareasHoy = tareas
 			.filter((t) => {
 				if (t.completada) return false;
+				if (tareaEnFecha(t, today)) return true;
 				const d = diasHasta(t.fechaEntrega, today);
-				return d !== null && d <= 0;
+				return d !== null && d < 0;
 			})
 			.sort((a, b) => a.fechaEntrega.localeCompare(b.fechaEntrega));
 
@@ -408,8 +466,13 @@ export class InstiView extends ItemView {
 		const examenes = this.data.getExamenes();
 		const today = hoyISO();
 
-		// Control de mes arriba a la derecha: <- Hoy ->
-		const navGroup = headerActions.createDiv({ cls: "ins-cal-ctrl" });
+		// Fila de mes: nombre a la izquierda y control <- Hoy -> a la derecha
+		const calNav = body.createDiv({ cls: "ins-cal-nav" });
+		const label = calNav.createDiv({ cls: "ins-cal-month-label" });
+		const nombreMes = MESES[this.calMonth];
+		label.setText(`${nombreMes.charAt(0).toUpperCase()}${nombreMes.slice(1)} ${this.calYear}`);
+
+		const navGroup = calNav.createDiv({ cls: "ins-cal-ctrl" });
 		const prevBtn = navGroup.createEl("button", {
 			cls: "ins-icon-btn",
 			attr: { type: "button", "aria-label": "Mes anterior", title: "Mes anterior" },
@@ -451,12 +514,6 @@ export class InstiView extends ItemView {
 			this.renderCurrentTab();
 		});
 
-		// Nombre del mes
-		const calNav = body.createDiv({ cls: "ins-cal-nav" });
-		const label = calNav.createDiv({ cls: "ins-cal-month-label" });
-		const nombreMes = MESES[this.calMonth];
-		label.setText(`${nombreMes.charAt(0).toUpperCase()}${nombreMes.slice(1)} ${this.calYear}`);
-
 		// Cabecera días de la semana
 		const grid = body.createDiv({ cls: "ins-cal-grid" });
 		for (const d of DIAS_SEMANA_CORTOS) {
@@ -466,8 +523,9 @@ export class InstiView extends ItemView {
 		// Celdas del mes
 		const cells = getMonthGrid(this.calYear, this.calMonth);
 		for (const cell of cells) {
-			const dayTareas = tareas.filter((t) => t.fechaEntrega === cell.iso && !t.completada);
+			const dayTareas = tareas.filter((t) => !t.completada && tareaEnFecha(t, cell.iso));
 			const dayExamenes = examenes.filter((e) => e.fecha === cell.iso);
+			const dayCumples = getCumpleanosEnFecha(cell.iso, cfg.cumpleanos);
 			const festivo = getFestivoEnFecha(cell.iso, cfg.festivos);
 
 			const cls = ["ins-cal-day"];
@@ -494,6 +552,11 @@ export class InstiView extends ItemView {
 				m.title = `${dayTareas.length} tarea${dayTareas.length === 1 ? "" : "s"}`;
 				addIcon(m, "tarea");
 				if (dayTareas.length > 1) m.createSpan({ text: String(dayTareas.length) });
+			}
+			if (dayCumples.length > 0) {
+				const m = marks.createSpan({ cls: "ins-cal-mark is-cumple" });
+				m.title = dayCumples.map((c) => `Cumpleaños: ${c.nombre}`).join(", ");
+				addIcon(m, "cumpleanos");
 			}
 
 			el.addEventListener("click", () => {
@@ -540,18 +603,25 @@ export class InstiView extends ItemView {
 			});
 		}
 
+		const selCumples = getCumpleanosEnFecha(this.selectedDateISO, cfg.cumpleanos);
+		for (const c of selCumples) {
+			const ban = detail.createDiv({ cls: "ins-banner-cumple" });
+			addIcon(ban, "cumpleanos");
+			ban.createSpan({ text: `Cumpleaños: ${c.nombre}${c.nota ? ` · ${c.nota}` : ""}` });
+		}
+
 		const selExamenes = examenes.filter((e) => e.fecha === this.selectedDateISO);
-		const selTareas = tareas.filter((t) => t.fechaEntrega === this.selectedDateISO);
+		const selTareas = tareas.filter((t) => tareaEnFecha(t, this.selectedDateISO));
 
 		if (selExamenes.length === 0 && selTareas.length === 0) {
 			detail.createDiv({ cls: "ins-empty-inline", text: "Sin tareas ni evaluables para este día." });
 		} else {
 			const list = detail.createDiv({ cls: "ins-list" });
 			for (const ex of selExamenes) {
-				this.renderExamenRow(list, ex, asigMap);
+				this.renderExamenRow(list, ex, asigMap, true);
 			}
 			for (const t of selTareas) {
-				this.renderTareaRow(list, t, asigMap);
+				this.renderTareaRow(list, t, asigMap, true);
 			}
 		}
 
@@ -672,15 +742,16 @@ export class InstiView extends ItemView {
 			});
 		}
 
-		const selectAsig = filters.createEl("select", { cls: "ins-select" });
-		selectAsig.createEl("option", { value: "", text: "Todas las asignaturas" });
-		for (const a of asignaturas) {
-			const opt = selectAsig.createEl("option", { value: a.id, text: `${a.abrev} · ${a.nombre}` });
-			if (a.id === this.filtroTareaAsig) opt.selected = true;
-		}
-		selectAsig.addEventListener("change", () => {
-			this.filtroTareaAsig = selectAsig.value;
-			this.renderCurrentTab();
+		crearSelectorAsignatura({
+			parent: filters,
+			asignaturas,
+			value: this.filtroTareaAsig,
+			emptyLabel: "Todas",
+			showName: false,
+			onChange: (val) => {
+				this.filtroTareaAsig = val;
+				this.renderCurrentTab();
+			},
 		});
 
 		const filtradas = todas
@@ -731,7 +802,12 @@ export class InstiView extends ItemView {
 		}
 	}
 
-	private renderTareaRow(parent: HTMLElement, t: Tarea, asigMap: Map<string, Asignatura>): void {
+	private renderTareaRow(
+		parent: HTMLElement,
+		t: Tarea,
+		asigMap: Map<string, Asignatura>,
+		showTypeIcon = false,
+	): void {
 		const row = parent.createDiv({ cls: `ins-row${t.completada ? " is-done" : ""}` });
 
 		const checkBtn = row.createEl("button", {
@@ -749,12 +825,20 @@ export class InstiView extends ItemView {
 
 		const main = row.createDiv({ cls: "ins-row-main" });
 		const top = main.createDiv({ cls: "ins-row-top" });
+		if (showTypeIcon) {
+			addIcon(top, "tarea", "ins-row-type-ico is-tarea");
+		}
 		this.crearBadgeAsig(top, asigMap.get(t.asignaturaId));
 		top.createSpan({ cls: "ins-row-title", text: t.titulo });
 
 		const meta = main.createDiv({ cls: "ins-row-meta" });
 		const d = diasHasta(t.fechaEntrega);
-		const fechaTxt = t.fechaEntrega ? formatFechaCorta(t.fechaEntrega) : "Sin fecha";
+		const fechaTxt =
+			t.fechaInicio && t.fechaInicio < t.fechaEntrega
+				? `${formatFechaCorta(t.fechaInicio)} – ${formatFechaCorta(t.fechaEntrega)}`
+				: t.fechaEntrega
+					? formatFechaCorta(t.fechaEntrega)
+					: "Sin fecha";
 		let rel = "";
 		if (!t.completada && d !== null) {
 			if (d < 0) rel = ` · hace ${Math.abs(d)}d`;
@@ -824,15 +908,16 @@ export class InstiView extends ItemView {
 
 		// Filtros secundarios
 		const filters = body.createDiv({ cls: "ins-filters" });
-		const selectAsig = filters.createEl("select", { cls: "ins-select" });
-		selectAsig.createEl("option", { value: "", text: "Todas las asignaturas" });
-		for (const a of asignaturas) {
-			const opt = selectAsig.createEl("option", { value: a.id, text: `${a.abrev} · ${a.nombre}` });
-			if (a.id === this.filtroExamenAsig) opt.selected = true;
-		}
-		selectAsig.addEventListener("change", () => {
-			this.filtroExamenAsig = selectAsig.value;
-			this.renderCurrentTab();
+		crearSelectorAsignatura({
+			parent: filters,
+			asignaturas,
+			value: this.filtroExamenAsig,
+			emptyLabel: "Todas",
+			showName: false,
+			onChange: (val) => {
+				this.filtroExamenAsig = val;
+				this.renderCurrentTab();
+			},
 		});
 
 		const selectEst = filters.createEl("select", { cls: "ins-select" });
@@ -910,11 +995,19 @@ export class InstiView extends ItemView {
 		}
 	}
 
-	private renderExamenRow(parent: HTMLElement, ex: Examen, asigMap: Map<string, Asignatura>): void {
+	private renderExamenRow(
+		parent: HTMLElement,
+		ex: Examen,
+		asigMap: Map<string, Asignatura>,
+		showTypeIcon = false,
+	): void {
 		const row = parent.createDiv({ cls: "ins-row" });
 
 		const main = row.createDiv({ cls: "ins-row-main" });
 		const top = main.createDiv({ cls: "ins-row-top" });
+		if (showTypeIcon) {
+			addIcon(top, "examen", "ins-row-type-ico is-examen");
+		}
 		this.crearBadgeAsig(top, asigMap.get(ex.asignaturaId));
 		top.createSpan({ cls: "ins-row-title", text: ex.titulo });
 
@@ -953,6 +1046,129 @@ export class InstiView extends ItemView {
 			await this.data.deleteExamen(ex.id);
 			this.renderCurrentTab();
 		});
+	}
+
+	// =========================================================================
+	// 3.5 RESULTADOS (NOTAS MEDIAS POR ASIGNATURA Y CURSO)
+	// =========================================================================
+	private renderResultados(body: HTMLElement, _headerActions: HTMLElement): void {
+		const cfg = this.data.getConfig();
+		const asignaturas = this.data.getAsignaturas();
+		const resultados = this.data.getResultados(cfg.curso);
+		const fileName = this.data.getResultadosFileName(cfg.curso);
+
+		// Botones de periodo: 1ª / 2ª / 3ª / Final
+		const seg = body.createDiv({ cls: "ins-segmented ins-resultados-tabs" });
+		for (const p of RESULTADO_PERIODOS) {
+			const b = seg.createEl("button", {
+				cls: `ins-seg-btn${this.resultadoPeriodo === p.id ? " is-active" : ""}`,
+				text: p.shortLabel,
+				attr: { type: "button", title: p.label },
+			});
+			b.addEventListener("click", () => {
+				this.resultadoPeriodo = p.id;
+				this.renderCurrentTab();
+			});
+		}
+
+		// Cálculo de media general de las notas introducidas en este periodo
+		const notasPeriodo = resultados
+			.filter((r) => r.periodo === this.resultadoPeriodo && r.nota !== null)
+			.map((r) => r.nota as number);
+		const mediaGen =
+			notasPeriodo.length > 0
+				? Math.round((notasPeriodo.reduce((acc, v) => acc + v, 0) / notasPeriodo.length) * 10) / 10
+				: null;
+		const aprobadoGen = esAprobado(mediaGen);
+
+		const summary = body.createDiv({ cls: "ins-summary-card" });
+		const sLeft = summary.createDiv({ cls: "ins-summary-left" });
+		const pLabel = RESULTADO_PERIODOS.find((p) => p.id === this.resultadoPeriodo)?.label ?? "";
+		sLeft.createDiv({ cls: "ins-summary-label", text: `Media general · ${pLabel}` });
+		sLeft.createDiv({
+			cls: "ins-summary-sub",
+			text: `Curso ${cfg.curso} · ${fileName} · ${notasPeriodo.length}/${asignaturas.length} notas`,
+		});
+
+		const sRight = summary.createDiv({ cls: "ins-summary-right" });
+		sRight.createDiv({
+			cls: `ins-summary-value${aprobadoGen === true ? " is-pass" : aprobadoGen === false ? " is-fail" : ""}`,
+			text: formatearNota(mediaGen),
+		});
+		if (mediaGen !== null) {
+			sRight.createSpan({
+				cls: `ins-boletin-pill${aprobadoGen ? " is-pass" : " is-fail"}`,
+				text: `Boletín: ${Math.round(mediaGen)}`,
+			});
+		}
+
+		if (asignaturas.length === 0) {
+			body.createDiv({
+				cls: "ins-placeholder",
+				text: "Añade asignaturas para poder apuntar tus resultados.",
+			});
+			return;
+		}
+
+		const list = body.createDiv({ cls: "ins-resultados-list" });
+		for (const a of asignaturas) {
+			const existing = resultados.find(
+				(r) => r.asignaturaId === a.id && r.periodo === this.resultadoPeriodo,
+			);
+			const card = list.createDiv({ cls: "ins-resultado-card" });
+			card.style.setProperty("--ins-asig-c", a.color);
+
+			this.crearBadgeAsig(card, a);
+			const name = card.createDiv({ cls: "ins-resultado-name", text: a.nombre });
+			name.title = a.nombre;
+
+			const inp = card.createEl("input", {
+				cls: "ins-input ins-resultado-input",
+				attr: {
+					type: "number",
+					min: "0",
+					max: "10",
+					step: "0.1",
+					placeholder: "—",
+					value:
+						existing && existing.nota !== null && existing.nota !== undefined
+							? String(existing.nota)
+							: "",
+					"aria-label": `Nota de ${a.nombre}`,
+				},
+			});
+
+			const bol = card.createSpan({ cls: "ins-resultado-bol" });
+			const updateBol = (val: number | null) => {
+				bol.className = "ins-resultado-bol";
+				if (val === null) {
+					bol.setText("—");
+					return;
+				}
+				bol.setText(String(Math.round(val)));
+				bol.addClass(val >= 5 ? "is-pass" : "is-fail");
+			};
+			updateBol(existing?.nota ?? null);
+
+			inp.addEventListener("change", async () => {
+				const raw = inp.value.trim().replace(",", ".");
+				if (raw === "") {
+					await this.data.setResultado(cfg.curso, a.id, this.resultadoPeriodo, null);
+					updateBol(null);
+					this.renderCurrentTab();
+					return;
+				}
+				const n = Number(raw);
+				if (!Number.isFinite(n) || n < 0 || n > 10) {
+					new Notice("La nota debe estar entre 0 y 10.");
+					return;
+				}
+				const rounded = Math.round(n * 10) / 10;
+				await this.data.setResultado(cfg.curso, a.id, this.resultadoPeriodo, rounded);
+				updateBol(rounded);
+				this.renderCurrentTab();
+			});
+		}
 	}
 
 	// =========================================================================
@@ -1168,6 +1384,52 @@ export class InstiView extends ItemView {
 			}
 		}
 
+		// Cumpleaños
+		const secCumples = body.createDiv({ cls: "ins-settings-card" });
+		const cumplesHead = secCumples.createDiv({ cls: "ins-section-head" });
+		cumplesHead.createDiv({ cls: "ins-section-title", text: "Cumpleaños" });
+		const addCumpleBtn = cumplesHead.createEl("button", {
+			cls: "ins-btn ins-btn-sm ins-btn-ghost",
+			attr: { type: "button" },
+		});
+		addIcon(addCumpleBtn, "plus");
+		addCumpleBtn.createSpan({ text: "Añadir" });
+		addCumpleBtn.addEventListener("click", () => this.openCumpleanosModal(null));
+
+		if (cfg.cumpleanos.length === 0) {
+			secCumples.createDiv({ cls: "ins-empty-inline", text: "No hay cumpleaños guardados." });
+		} else {
+			const list = secCumples.createDiv({ cls: "ins-list" });
+			for (const c of cfg.cumpleanos) {
+				const row = list.createDiv({ cls: "ins-row is-compact" });
+				addIcon(row, "cumpleanos", "ins-row-type-ico is-cumple");
+				const main = row.createDiv({ cls: "ins-row-main" });
+				main.createDiv({ cls: "ins-row-title", text: c.nombre });
+				main.createDiv({
+					cls: "ins-row-meta",
+					text: `${formatFechaCorta(c.fecha)}${c.nota ? ` · ${c.nota}` : ""}`,
+				});
+
+				const actions = row.createDiv({ cls: "ins-row-actions" });
+				const editBtn = actions.createEl("button", {
+					cls: "ins-icon-btn",
+					attr: { type: "button", title: "Editar" },
+				});
+				addIcon(editBtn, "pencil");
+				editBtn.addEventListener("click", () => this.openCumpleanosModal(c));
+
+				const delBtn = actions.createEl("button", {
+					cls: "ins-icon-btn is-danger",
+					attr: { type: "button", title: "Borrar" },
+				});
+				addIcon(delBtn, "trash");
+				bindConfirmButton(delBtn, async () => {
+					await this.data.deleteCumpleanos(c.id);
+					this.renderCurrentTab();
+				});
+			}
+		}
+
 		// Horario semanal
 		const secHor = body.createDiv({ cls: "ins-settings-card" });
 		secHor.createDiv({ cls: "ins-section-title", text: "Horario semanal" });
@@ -1187,7 +1449,7 @@ export class InstiView extends ItemView {
 		presetBtn.addEventListener("click", async () => {
 			const res = await this.data.aplicarPreset2627();
 			new Notice(
-				`Horario 2026-2027 aplicado (${res.asigCreadas} asignaturas nuevas, Navidad 23 dic–10 ene).`,
+				`Horario 2026-2027 aplicado (${res.asigCreadas} asignaturas nuevas, festivos de Fuenlabrada).`,
 			);
 			this.renderCurrentTab();
 		});
@@ -1241,7 +1503,7 @@ export class InstiView extends ItemView {
 		secData.createDiv({ cls: "ins-section-title", text: "Datos en la bóveda" });
 		secData.createDiv({
 			cls: "ins-row-meta",
-			text: `Carpeta: ${this.data.getBaseDir()}/ (Configuracion.md, Asignaturas.md, Tareas.md, Examenes.md)`,
+			text: `Carpeta: ${this.data.getBaseDir()}/ (Configuracion.md, Asignaturas.md, Tareas.md, Examenes.md, ${this.data.getResultadosFileName(cfg.curso)})`,
 		});
 		const reloadBtn = secData.createEl("button", {
 			cls: "ins-btn ins-btn-ghost ins-btn-sm",
@@ -1350,18 +1612,26 @@ export class InstiView extends ItemView {
 			attr: { type: "text", placeholder: "Ej. Ejercicios pág. 42", value: existing?.titulo ?? "" },
 		});
 
-		const row2 = modal.createDiv({ cls: "ins-form-row-2" });
-		const fgAsig = row2.createDiv({ cls: "ins-field" });
+		const fgAsig = modal.createDiv({ cls: "ins-field" });
 		fgAsig.createEl("label", { text: "Asignatura" });
-		const selAsig = fgAsig.createEl("select", { cls: "ins-select" });
-		selAsig.createEl("option", { value: "", text: "Sin asignatura" });
-		for (const a of asignaturas) {
-			const opt = selAsig.createEl("option", { value: a.id, text: `${a.abrev} · ${a.nombre}` });
-			if (a.id === (existing?.asignaturaId ?? this.filtroTareaAsig)) opt.selected = true;
-		}
+		const asigPicker = crearSelectorAsignatura({
+			parent: fgAsig,
+			asignaturas,
+			value: existing?.asignaturaId ?? this.filtroTareaAsig,
+			emptyLabel: "Sin asignatura",
+			showName: true,
+		});
 
-		const fgFecha = row2.createDiv({ cls: "ins-field" });
-		fgFecha.createEl("label", { text: "Fecha de entrega" });
+		const rowFechas = modal.createDiv({ cls: "ins-form-row-2" });
+		const fgInicio = rowFechas.createDiv({ cls: "ins-field" });
+		fgInicio.createEl("label", { text: "Fecha de inicio (opcional)" });
+		const inpInicio = fgInicio.createEl("input", {
+			cls: "ins-input",
+			attr: { type: "date", value: existing?.fechaInicio ?? "" },
+		});
+
+		const fgFecha = rowFechas.createDiv({ cls: "ins-field" });
+		fgFecha.createEl("label", { text: "Fecha de fin / entrega" });
 		const inpFecha = fgFecha.createEl("input", {
 			cls: "ins-input",
 			attr: { type: "date", value: existing?.fechaEntrega ?? defaultFecha ?? hoyISO() },
@@ -1386,11 +1656,18 @@ export class InstiView extends ItemView {
 				new Notice("Escribe el título de la tarea.");
 				return;
 			}
+			const fechaEntrega = inpFecha.value || hoyISO();
+			const fechaInicio = inpInicio.value;
+			if (fechaInicio && fechaInicio > fechaEntrega) {
+				new Notice("La fecha de inicio no puede ser posterior a la de fin.");
+				return;
+			}
 			await this.data.upsertTarea({
 				id: existing?.id ?? generarId("t"),
-				asignaturaId: selAsig.value,
+				asignaturaId: asigPicker.getValue(),
 				titulo,
-				fechaEntrega: inpFecha.value || hoyISO(),
+				fechaInicio: fechaInicio || undefined,
+				fechaEntrega,
 				completada: existing?.completada ?? false,
 				nota: inpNota.value.trim() || undefined,
 			});
@@ -1417,12 +1694,13 @@ export class InstiView extends ItemView {
 		const row1 = modal.createDiv({ cls: "ins-form-row-2" });
 		const fgAsig = row1.createDiv({ cls: "ins-field" });
 		fgAsig.createEl("label", { text: "Asignatura" });
-		const selAsig = fgAsig.createEl("select", { cls: "ins-select" });
-		selAsig.createEl("option", { value: "", text: "Sin asignatura" });
-		for (const a of asignaturas) {
-			const opt = selAsig.createEl("option", { value: a.id, text: `${a.abrev} · ${a.nombre}` });
-			if (a.id === (existing?.asignaturaId ?? this.filtroExamenAsig)) opt.selected = true;
-		}
+		const asigPicker = crearSelectorAsignatura({
+			parent: fgAsig,
+			asignaturas,
+			value: existing?.asignaturaId ?? this.filtroExamenAsig,
+			emptyLabel: "Sin asignatura",
+			showName: true,
+		});
 
 		const fgTipo = row1.createDiv({ cls: "ins-field" });
 		fgTipo.createEl("label", { text: "Tipo" });
@@ -1539,7 +1817,7 @@ export class InstiView extends ItemView {
 
 			await this.data.upsertExamen({
 				id: existing?.id ?? generarId("e"),
-				asignaturaId: selAsig.value,
+				asignaturaId: asigPicker.getValue(),
 				titulo,
 				tipo: selTipo.value as TipoEvaluable,
 				fecha: inpFecha.value || hoyISO(),
@@ -1609,5 +1887,59 @@ export class InstiView extends ItemView {
 		});
 
 		inpMotivo.focus();
+	}
+
+	private openCumpleanosModal(existing: Cumpleanos | null): void {
+		const { modal, close } = crearModal();
+		modal.createDiv({ cls: "ins-modal-title", text: existing ? "Editar cumpleaños" : "Nuevo cumpleaños" });
+
+		const fgNombre = modal.createDiv({ cls: "ins-field" });
+		fgNombre.createEl("label", { text: "Nombre" });
+		const inpNombre = fgNombre.createEl("input", {
+			cls: "ins-input",
+			attr: { type: "text", placeholder: "Ej. Marta, Lucía...", value: existing?.nombre ?? "" },
+		});
+
+		const fgFecha = modal.createDiv({ cls: "ins-field" });
+		fgFecha.createEl("label", { text: "Fecha (se repite cada año)" });
+		const inpFecha = fgFecha.createEl("input", {
+			cls: "ins-input",
+			attr: { type: "date", value: existing?.fecha ?? this.selectedDateISO },
+		});
+
+		const fgNota = modal.createDiv({ cls: "ins-field" });
+		fgNota.createEl("label", { text: "Nota (opcional)" });
+		const inpNota = fgNota.createEl("input", {
+			cls: "ins-input",
+			attr: { type: "text", placeholder: "Ej. Compañera de clase", value: existing?.nota ?? "" },
+		});
+
+		const actions = modal.createDiv({ cls: "ins-modal-actions" });
+		const cancelBtn = actions.createEl("button", { cls: "ins-btn ins-btn-ghost", text: "Cancelar", attr: { type: "button" } });
+		cancelBtn.addEventListener("click", close);
+
+		const saveBtn = actions.createEl("button", { cls: "ins-btn ins-btn-primary", text: "Guardar", attr: { type: "button" } });
+		saveBtn.addEventListener("click", async () => {
+			const nombre = inpNombre.value.trim();
+			if (!nombre) {
+				new Notice("Escribe el nombre.");
+				return;
+			}
+			const fecha = inpFecha.value;
+			if (!fecha) {
+				new Notice("Elige una fecha.");
+				return;
+			}
+			await this.data.upsertCumpleanos({
+				id: existing?.id ?? generarId("c"),
+				nombre,
+				fecha,
+				nota: inpNota.value.trim() || undefined,
+			});
+			close();
+			this.renderCurrentTab();
+		});
+
+		inpNombre.focus();
 	}
 }

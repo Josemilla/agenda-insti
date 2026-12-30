@@ -1,5 +1,5 @@
 import { App, TFile, normalizePath } from "obsidian";
-import { DEFAULT_BASE_DIR, EVALUACIONES, getDataPaths } from "../constants";
+import { DEFAULT_BASE_DIR, EVALUACIONES, cursoShortSlug, getDataPaths } from "../constants";
 import {
 	ASIGNATURAS_PRESET_2627,
 	CURSO_PRESET_2627,
@@ -11,10 +11,13 @@ import type {
 	Asignatura,
 	BloqueHorario,
 	ConfigCurso,
+	Cumpleanos,
 	EvaluacionConfig,
 	EvaluacionId,
 	Examen,
 	FestivoRango,
+	ResultadoAsignatura,
+	ResultadoPeriodo,
 	Tarea,
 	TipoEvaluable,
 } from "../types";
@@ -40,6 +43,7 @@ function defaultConfig(): ConfigCurso {
 		evaluacionActual: 1,
 		evaluaciones: defaultEvaluaciones(),
 		festivos: [],
+		cumpleanos: [],
 		horario: [],
 	};
 }
@@ -122,11 +126,24 @@ function normalizeConfig(fm: Record<string, unknown> | undefined): ConfigCurso {
 		.filter((b) => Boolean(b.inicio && b.fin))
 		.sort((a, b) => (a.dia !== b.dia ? a.dia - b.dia : a.inicio.localeCompare(b.inicio)));
 
+	const rawCumples = Array.isArray(fm.cumpleanos) ? fm.cumpleanos : [];
+	const cumpleanos: Cumpleanos[] = rawCumples
+		.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+		.map((item, idx) => ({
+			id: asString(item.id) || `c-${idx}`,
+			nombre: asString(item.nombre),
+			fecha: asString(item.fecha),
+			nota: asString(item.nota) || undefined,
+		}))
+		.filter((c) => Boolean(c.nombre && c.fecha))
+		.sort((a, b) => a.fecha.slice(5, 10).localeCompare(b.fecha.slice(5, 10)));
+
 	return {
 		curso: asString(fm.curso, def.curso),
 		evaluacionActual: normalizeEvaluacionId(fm.evaluacionActual),
 		evaluaciones,
 		festivos,
+		cumpleanos,
 		horario,
 	};
 }
@@ -154,6 +171,7 @@ function normalizeTareas(fm: Record<string, unknown> | undefined): Tarea[] {
 			id: asString(item.id),
 			asignaturaId: asString(item.asignaturaId),
 			titulo: asString(item.titulo),
+			fechaInicio: asString(item.fechaInicio) || undefined,
 			fechaEntrega: asString(item.fechaEntrega),
 			completada: Boolean(item.completada),
 			nota: asString(item.nota) || undefined,
@@ -193,7 +211,7 @@ function buildConfigNote(): string {
 	const evalLines = def.evaluaciones
 		.map((e) => `  - id: ${typeof e.id === "number" ? e.id : JSON.stringify(e.id)}\n    inicio: ""\n    fin: ""`)
 		.join("\n");
-	return `---\ncurso: ${serializeYamlScalar(def.curso)}\nevaluacionActual: 1\nevaluaciones:\n${evalLines}\nfestivos: []\nhorario: []\n---\n\nConfiguración de Agenda Instituto.\n`;
+	return `---\ncurso: ${serializeYamlScalar(def.curso)}\nevaluacionActual: 1\nevaluaciones:\n${evalLines}\nfestivos: []\ncumpleanos: []\nhorario: []\n---\n\nConfiguración de Agenda Instituto.\n`;
 }
 
 function buildListNote(key: string, titulo: string): string {
@@ -208,6 +226,7 @@ export class DataService {
 	private asignaturasCache: CacheEntry<Asignatura[]> | null = null;
 	private tareasCache: CacheEntry<Tarea[]> | null = null;
 	private examenesCache: CacheEntry<Examen[]> | null = null;
+	private resultadosCache: Map<string, CacheEntry<ResultadoAsignatura[]>> = new Map();
 
 	constructor(app: App, baseDir: string = DEFAULT_BASE_DIR) {
 		this.app = app;
@@ -231,10 +250,11 @@ export class DataService {
 		this.asignaturasCache = null;
 		this.tareasCache = null;
 		this.examenesCache = null;
+		this.resultadosCache.clear();
 	}
 
-	private getPaths() {
-		return getDataPaths(this.baseDir);
+	private getPaths(curso?: string) {
+		return getDataPaths(this.baseDir, curso);
 	}
 
 	private getFile(path: string): TFile | null {
@@ -275,6 +295,33 @@ export class DataService {
 			);
 		}
 		await this.migrarAbrevsPreset();
+		await this.asegurarFestivosFuenla2627();
+	}
+
+	private async asegurarFestivosFuenla2627(): Promise<void> {
+		const cfgFile = this.getFile(this.getPaths().config);
+		if (!cfgFile) return;
+		const cfg = this.getConfig();
+		if (cfg.curso !== CURSO_PRESET_2627) return;
+		const missing = FESTIVOS_PRESET_2627.filter((fp) => !cfg.festivos.some((f) => f.id === fp.id));
+		if (missing.length === 0) return;
+
+		await this.app.fileManager.processFrontMatter(cfgFile, (fm: Record<string, unknown>) => {
+			const festivos = Array.isArray(fm.festivos) ? [...(fm.festivos as Record<string, unknown>[])] : [];
+			for (const fp of FESTIVOS_PRESET_2627) {
+				if (!festivos.some((x) => x && x.id === fp.id)) {
+					const clean: Record<string, unknown> = {
+						id: fp.id,
+						inicio: fp.inicio,
+						motivo: fp.motivo,
+					};
+					if (fp.fin) clean.fin = fp.fin;
+					festivos.push(clean);
+				}
+			}
+			fm.festivos = festivos;
+		});
+		this.configCache = null;
 	}
 
 	private async migrarAbrevsPreset(): Promise<void> {
@@ -523,6 +570,112 @@ export class DataService {
 		this.configCache = null;
 	}
 
+	// ================= CUMPLEAÑOS =================
+	async upsertCumpleanos(item: Cumpleanos): Promise<void> {
+		const file = await this.requireFile(this.getPaths().config);
+		await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+			const list = Array.isArray(fm.cumpleanos) ? [...(fm.cumpleanos as Record<string, unknown>[])] : [];
+			const clean: Record<string, unknown> = {
+				id: item.id,
+				nombre: item.nombre.trim(),
+				fecha: item.fecha,
+			};
+			if (item.nota?.trim()) clean.nota = item.nota.trim();
+
+			const idx = list.findIndex((x) => x && x.id === item.id);
+			if (idx >= 0) list[idx] = clean;
+			else list.push(clean);
+			fm.cumpleanos = list;
+		});
+		this.configCache = null;
+	}
+
+	async deleteCumpleanos(id: string): Promise<void> {
+		const file = await this.requireFile(this.getPaths().config);
+		await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+			if (!Array.isArray(fm.cumpleanos)) return;
+			fm.cumpleanos = (fm.cumpleanos as Record<string, unknown>[]).filter((x) => !x || x.id !== id);
+		});
+		this.configCache = null;
+	}
+
+	// ================= RESULTADOS POR CURSO =================
+	private normalizeResultadoPeriodo(raw: unknown): ResultadoPeriodo {
+		if (raw === 1 || raw === "1") return 1;
+		if (raw === 2 || raw === "2") return 2;
+		if (raw === 3 || raw === "3") return 3;
+		return "final";
+	}
+
+	getResultadosFileName(curso: string): string {
+		return `Resultados ${cursoShortSlug(curso)}.md`;
+	}
+
+	getResultados(curso: string): ResultadoAsignatura[] {
+		const path = this.getPaths(curso).resultados;
+		const file = this.getFile(path);
+		if (!file) return [];
+		const cached = this.resultadosCache.get(curso);
+		if (cached && cached.mtime === file.stat.mtime) {
+			return cached.data;
+		}
+		const fm = this.readFrontmatter(file);
+		const raw = fm && Array.isArray(fm.resultados) ? fm.resultados : [];
+		const data: ResultadoAsignatura[] = raw
+			.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+			.map((item) => ({
+				asignaturaId: asString(item.asignaturaId),
+				periodo: this.normalizeResultadoPeriodo(item.periodo),
+				nota: asNullableNumber(item.nota),
+			}))
+			.filter((r) => Boolean(r.asignaturaId));
+		this.resultadosCache.set(curso, { mtime: file.stat.mtime, data });
+		return data;
+	}
+
+	async setResultado(
+		curso: string,
+		asignaturaId: string,
+		periodo: ResultadoPeriodo,
+		nota: number | null,
+	): Promise<void> {
+		const paths = this.getPaths(curso);
+		await this.ensureFolder(paths.baseDir);
+		let file = this.getFile(paths.resultados);
+		if (!file) {
+			await this.app.vault.create(
+				normalizePath(paths.resultados),
+				`---\ncurso: ${serializeYamlScalar(curso)}\nresultados: []\n---\n\nResultados finales del curso ${curso}.\n`,
+			);
+			file = this.getFile(paths.resultados);
+		}
+		if (!file) throw new Error(`No se pudo crear ${paths.resultados}`);
+
+		await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+			fm.curso = curso;
+			const list = Array.isArray(fm.resultados) ? [...(fm.resultados as Record<string, unknown>[])] : [];
+			const cleanNota =
+				nota === null || Number.isNaN(nota)
+					? null
+					: Math.max(0, Math.min(10, Math.round(nota * 10) / 10));
+			const idx = list.findIndex(
+				(x) =>
+					x &&
+					x.asignaturaId === asignaturaId &&
+					this.normalizeResultadoPeriodo(x.periodo) === periodo,
+			);
+			if (cleanNota === null) {
+				if (idx >= 0) list.splice(idx, 1);
+			} else if (idx >= 0) {
+				list[idx] = { asignaturaId, periodo, nota: cleanNota };
+			} else {
+				list.push({ asignaturaId, periodo, nota: cleanNota });
+			}
+			fm.resultados = list;
+		});
+		this.resultadosCache.delete(curso);
+	}
+
 	// ================= ASIGNATURAS =================
 	async upsertAsignatura(item: Asignatura): Promise<void> {
 		const file = await this.requireFile(this.getPaths().asignaturas);
@@ -566,6 +719,9 @@ export class DataService {
 				fechaEntrega: item.fechaEntrega,
 				completada: Boolean(item.completada),
 			};
+			if (item.fechaInicio && item.fechaInicio <= item.fechaEntrega) {
+				clean.fechaInicio = item.fechaInicio;
+			}
 			if (item.nota?.trim()) clean.nota = item.nota.trim();
 
 			const idx = list.findIndex((x) => x && x.id === item.id);

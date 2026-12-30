@@ -1,5 +1,5 @@
 import { MESES, MESES_CORTOS } from "../constants";
-import type { EvaluacionConfig, EvaluacionId, FestivoRango } from "../types";
+import type { Cumpleanos, EvaluacionConfig, EvaluacionId, FestivoRango, Tarea } from "../types";
 
 const DIAS_SEMANA_LARGOS = [
 	"domingo",
@@ -89,6 +89,24 @@ export function getFestivoEnFecha(iso: string, festivos: FestivoRango[]): Festiv
 		if (iso >= f.inicio && iso <= fin) return f;
 	}
 	return null;
+}
+
+/**
+ * Indica si una tarea está activa en la fecha `iso` (cubre todos los días del rango inicio–fin).
+ */
+export function tareaEnFecha(t: Tarea, iso: string): boolean {
+	if (!t.fechaEntrega) return false;
+	const ini = t.fechaInicio && t.fechaInicio <= t.fechaEntrega ? t.fechaInicio : t.fechaEntrega;
+	return iso >= ini && iso <= t.fechaEntrega;
+}
+
+/**
+ * Devuelve los cumpleaños que coinciden en mes y día con `iso`.
+ */
+export function getCumpleanosEnFecha(iso: string, cumpleanos: Cumpleanos[]): Cumpleanos[] {
+	if (iso.length < 10) return [];
+	const mmdd = iso.slice(5, 10);
+	return cumpleanos.filter((c) => c.fecha && c.fecha.length >= 10 && c.fecha.slice(5, 10) === mmdd);
 }
 
 export function detectarEvaluacionPorFecha(

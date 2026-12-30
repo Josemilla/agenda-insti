@@ -1,5 +1,7 @@
 export type EvaluacionId = 1 | 2 | 3 | "final" | "recuperacion" | "extra";
 
+export type ResultadoPeriodo = 1 | 2 | 3 | "final";
+
 export type TipoEvaluable = "examen" | "trabajo" | "practica" | "otro";
 
 export interface EvaluacionConfig {
@@ -13,6 +15,13 @@ export interface FestivoRango {
 	inicio: string; // YYYY-MM-DD
 	fin?: string; // YYYY-MM-DD (opcional; si falta o es igual a inicio, día suelto)
 	motivo: string;
+}
+
+export interface Cumpleanos {
+	id: string;
+	nombre: string;
+	fecha: string; // YYYY-MM-DD (se compara mes y día cada año)
+	nota?: string;
 }
 
 export interface BloqueHorario {
@@ -37,7 +46,8 @@ export interface Tarea {
 	id: string;
 	asignaturaId: string;
 	titulo: string;
-	fechaEntrega: string; // YYYY-MM-DD
+	fechaInicio?: string; // YYYY-MM-DD (opcional)
+	fechaEntrega: string; // YYYY-MM-DD (fin / entrega)
 	completada: boolean;
 	nota?: string;
 }
@@ -55,11 +65,18 @@ export interface Examen {
 	nota?: string;
 }
 
+export interface ResultadoAsignatura {
+	asignaturaId: string;
+	periodo: ResultadoPeriodo;
+	nota: number | null; // 0..10
+}
+
 export interface ConfigCurso {
 	curso: string; // ej. "2026-2027"
 	evaluacionActual: EvaluacionId;
 	evaluaciones: EvaluacionConfig[];
 	festivos: FestivoRango[];
+	cumpleanos: Cumpleanos[];
 	horario: BloqueHorario[];
 }
 
