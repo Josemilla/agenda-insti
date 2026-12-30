@@ -1,7 +1,7 @@
 import type { EvaluacionId, ResultadoPeriodo, TipoEvaluable } from "./types";
 
 export const VIEW_TYPE_INSTI = "agenda-insti-view";
-export const PLUGIN_VERSION = "0.6.0-beta";
+export const PLUGIN_VERSION = "0.6.1-beta";
 export const DEFAULT_BASE_DIR = "Agenda Instituto";
 
 export const MESES = [
@@ -129,12 +129,15 @@ export function cursoShortSlug(curso: string): string {
 }
 
 export function getDataPaths(baseDir: string = DEFAULT_BASE_DIR, curso: string = "2026-2027") {
+	const slug = cursoShortSlug(curso);
 	return {
 		baseDir,
-		config: `${baseDir}/Configuracion.md`,
+		legacyConfig: `${baseDir}/Configuracion.md`,
+		config: `${baseDir}/Configuracion ${slug}.md`,
+		contactos: `${baseDir}/Contactos.md`,
 		asignaturas: `${baseDir}/Asignaturas.md`,
 		tareas: `${baseDir}/Tareas.md`,
 		examenes: `${baseDir}/Examenes.md`,
-		resultados: `${baseDir}/Resultados ${cursoShortSlug(curso)}.md`,
+		resultados: `${baseDir}/Resultados ${slug}.md`,
 	};
 }

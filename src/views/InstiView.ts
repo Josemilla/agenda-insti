@@ -206,7 +206,7 @@ export class InstiView extends ItemView {
 		});
 		addIcon(backBtn, "back");
 		if (prevDef) {
-			backBtn.createSpan({ text: prevDef.shortLabel });
+			backBtn.createSpan({ text: prevDef.label });
 			backBtn.addEventListener("click", () => this.goBackTab());
 		} else {
 			backBtn.disabled = true;
@@ -470,7 +470,8 @@ export class InstiView extends ItemView {
 		const calNav = body.createDiv({ cls: "ins-cal-nav" });
 		const label = calNav.createDiv({ cls: "ins-cal-month-label" });
 		const nombreMes = MESES[this.calMonth];
-		label.setText(`${nombreMes.charAt(0).toUpperCase()}${nombreMes.slice(1)} ${this.calYear}`);
+		label.createSpan({ cls: "ins-cal-month-name", text: nombreMes });
+		label.createSpan({ cls: "ins-cal-month-year", text: ` de ${this.calYear}` });
 
 		const navGroup = calNav.createDiv({ cls: "ins-cal-ctrl" });
 		const prevBtn = navGroup.createEl("button", {
@@ -1269,7 +1270,21 @@ export class InstiView extends ItemView {
 
 		// Curso y evaluación activa
 		const secCurso = body.createDiv({ cls: "ins-settings-card" });
-		secCurso.createDiv({ cls: "ins-section-title", text: "Curso escolar" });
+		const cursoHead = secCurso.createDiv({ cls: "ins-section-head" });
+		cursoHead.createDiv({ cls: "ins-section-title", text: "Curso escolar" });
+		const cursosDisp = this.data.getCursosDisponibles();
+		if (cursosDisp.length > 1) {
+			const selCursoActivo = cursoHead.createEl("select", { cls: "ins-select ins-input-sm" });
+			selCursoActivo.style.width = "auto";
+			for (const c of cursosDisp) {
+				const opt = selCursoActivo.createEl("option", { value: c, text: c });
+				if (c === cfg.curso) opt.selected = true;
+			}
+			selCursoActivo.addEventListener("change", () => {
+				this.data.setActiveCurso(selCursoActivo.value);
+				this.renderCurrentTab();
+			});
+		}
 
 		const rowCurso = secCurso.createDiv({ cls: "ins-form-row-2" });
 		const fgCurso = rowCurso.createDiv({ cls: "ins-field" });
@@ -1469,41 +1484,29 @@ export class InstiView extends ItemView {
 
 		// Nuevo curso (ej. 2027-2028)
 		const secNuevoCurso = body.createDiv({ cls: "ins-settings-card" });
-		secNuevoCurso.createDiv({ cls: "ins-section-title", text: "Iniciar nuevo curso" });
+		secNuevoCurso.createDiv({ cls: "ins-section-title", text: "Crear nuevo curso escolar" });
 		const nextYearMatch = /^(\d{4})-(\d{4})$/.exec(cfg.curso);
 		const suggestedNext = nextYearMatch
 			? `${Number(nextYearMatch[1]) + 1}-${Number(nextYearMatch[2]) + 1}`
 			: "2027-2028";
 		secNuevoCurso.createDiv({
 			cls: "ins-row-meta",
-			text: "Reinicia fechas de evaluaciones, festivos y horario para empezar el siguiente curso sin borrar tus notas ni tareas.",
+			text: `Crea ${this.data.getConfigFileName(suggestedNext)} y ${this.data.getResultadosFileName(suggestedNext)} con sus nuevas fechas sin tocar ${cfg.curso} ni Contactos.md.`,
 		});
-		const nuevoRow = secNuevoCurso.createDiv({ cls: "ins-nuevo-curso-row" });
-		const inpNuevoCurso = nuevoRow.createEl("input", {
-			cls: "ins-input ins-input-sm",
-			attr: { type: "text", value: suggestedNext, placeholder: "2027-2028" },
-		});
-		const btnNuevoCurso = nuevoRow.createEl("button", {
-			cls: "ins-btn ins-btn-ghost ins-btn-sm",
-			text: `Iniciar ${suggestedNext}`,
+		const nuevoActions = secNuevoCurso.createDiv({ cls: "ins-settings-actions-row" });
+		const btnNuevoCurso = nuevoActions.createEl("button", {
+			cls: "ins-btn ins-btn-primary ins-btn-sm",
+			text: `Crear curso ${suggestedNext}`,
 			attr: { type: "button" },
 		});
-		inpNuevoCurso.addEventListener("input", () => {
-			btnNuevoCurso.setText(`Iniciar ${inpNuevoCurso.value.trim() || suggestedNext}`);
-		});
-		bindConfirmButton(btnNuevoCurso, async () => {
-			const next = inpNuevoCurso.value.trim() || suggestedNext;
-			await this.data.iniciarNuevoCurso(next);
-			new Notice(`Nuevo curso ${next} iniciado. Configura fechas, festivos y horario.`);
-			this.renderCurrentTab();
-		});
+		btnNuevoCurso.addEventListener("click", () => this.openNuevoCursoModal(suggestedNext));
 
 		// Datos en bóveda
 		const secData = body.createDiv({ cls: "ins-settings-card" });
 		secData.createDiv({ cls: "ins-section-title", text: "Datos en la bóveda" });
 		secData.createDiv({
 			cls: "ins-row-meta",
-			text: `Carpeta: ${this.data.getBaseDir()}/ (Configuracion.md, Asignaturas.md, Tareas.md, Examenes.md, ${this.data.getResultadosFileName(cfg.curso)})`,
+			text: `Carpeta: ${this.data.getBaseDir()}/ (${this.data.getConfigFileName(cfg.curso)}, Contactos.md, Asignaturas.md, Tareas.md, Examenes.md, ${this.data.getResultadosFileName(cfg.curso)})`,
 		});
 		const reloadBtn = secData.createEl("button", {
 			cls: "ins-btn ins-btn-ghost ins-btn-sm",
@@ -1941,5 +1944,64 @@ export class InstiView extends ItemView {
 		});
 
 		inpNombre.focus();
+	}
+
+	private openNuevoCursoModal(suggestedCurso: string): void {
+		const { modal, close } = crearModal();
+		modal.createDiv({ cls: "ins-modal-title", text: "Crear nuevo curso escolar" });
+
+		const fgCurso = modal.createDiv({ cls: "ins-field" });
+		fgCurso.createEl("label", { text: "Nombre del curso" });
+		const inpCurso = fgCurso.createEl("input", {
+			cls: "ins-input",
+			attr: { type: "text", placeholder: "2027-2028", value: suggestedCurso },
+		});
+
+		const row2 = modal.createDiv({ cls: "ins-form-row-2" });
+		const fgIni = row2.createDiv({ cls: "ins-field" });
+		fgIni.createEl("label", { text: "Inicio de curso (1ª ev.)" });
+		const inpIni = fgIni.createEl("input", {
+			cls: "ins-input",
+			attr: { type: "date" },
+		});
+
+		const fgFin = row2.createDiv({ cls: "ins-field" });
+		fgFin.createEl("label", { text: "Fin de curso (opcional)" });
+		const inpFin = fgFin.createEl("input", {
+			cls: "ins-input",
+			attr: { type: "date" },
+		});
+
+		modal.createDiv({
+			cls: "ins-row-meta",
+			text: "Se crearán los archivos Configuracion y Resultados para el nuevo curso. Tus cursos anteriores y Contactos.md se conservan.",
+		});
+
+		const actions = modal.createDiv({ cls: "ins-modal-actions" });
+		const cancelBtn = actions.createEl("button", { cls: "ins-btn ins-btn-ghost", text: "Cancelar", attr: { type: "button" } });
+		cancelBtn.addEventListener("click", close);
+
+		const saveBtn = actions.createEl("button", { cls: "ins-btn ins-btn-primary", text: "Crear curso", attr: { type: "button" } });
+		saveBtn.addEventListener("click", async () => {
+			const curso = inpCurso.value.trim();
+			if (!curso) {
+				new Notice("Escribe el nombre del curso (ej. 2027-2028).");
+				return;
+			}
+			const ini = inpIni.value;
+			const fin = inpFin.value;
+			if (ini && fin && fin < ini) {
+				new Notice("La fecha de fin no puede ser anterior al inicio.");
+				return;
+			}
+			await this.data.iniciarNuevoCurso(curso, ini, fin);
+			close();
+			new Notice(
+				`Curso ${curso} creado (${this.data.getConfigFileName(curso)} y ${this.data.getResultadosFileName(curso)}).`,
+			);
+			this.renderCurrentTab();
+		});
+
+		inpCurso.focus();
 	}
 }

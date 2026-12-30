@@ -206,23 +206,44 @@ function serializeYamlScalar(v: string | number | boolean): string {
 	return JSON.stringify(v);
 }
 
-function buildConfigNote(): string {
+function buildConfigNote(curso?: string, inicioCurso = "", finCurso = ""): string {
 	const def = defaultConfig();
+	const targetCurso = curso?.trim() || def.curso;
 	const evalLines = def.evaluaciones
-		.map((e) => `  - id: ${typeof e.id === "number" ? e.id : JSON.stringify(e.id)}\n    inicio: ""\n    fin: ""`)
+		.map((e) => {
+			const ini = e.id === 1 ? inicioCurso : "";
+			const fin = e.id === 3 ? finCurso : "";
+			return `  - id: ${typeof e.id === "number" ? e.id : JSON.stringify(e.id)}\n    inicio: ${serializeYamlScalar(ini)}\n    fin: ${serializeYamlScalar(fin)}`;
+		})
 		.join("\n");
-	return `---\ncurso: ${serializeYamlScalar(def.curso)}\nevaluacionActual: 1\nevaluaciones:\n${evalLines}\nfestivos: []\ncumpleanos: []\nhorario: []\n---\n\nConfiguración de Agenda Instituto.\n`;
+	return `---\ncurso: ${serializeYamlScalar(targetCurso)}\nevaluacionActual: 1\nevaluaciones:\n${evalLines}\nfestivos: []\nhorario: []\n---\n\nConfiguración del curso ${targetCurso} de Agenda Instituto.\n`;
 }
 
 function buildListNote(key: string, titulo: string): string {
 	return `---\n${key}: []\n---\n\n${titulo}\n`;
 }
 
+function normalizeCumpleanos(fm: Record<string, unknown> | undefined): Cumpleanos[] {
+	const raw = fm && Array.isArray(fm.cumpleanos) ? fm.cumpleanos : [];
+	return raw
+		.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+		.map((item, idx) => ({
+			id: asString(item.id) || `c-${idx}`,
+			nombre: asString(item.nombre),
+			fecha: asString(item.fecha),
+			nota: asString(item.nota) || undefined,
+		}))
+		.filter((c) => Boolean(c.nombre && c.fecha))
+		.sort((a, b) => a.fecha.slice(5, 10).localeCompare(b.fecha.slice(5, 10)));
+}
+
 export class DataService {
 	private app: App;
 	private baseDir: string;
+	private activeCurso: string | null = null;
 
 	private configCache: CacheEntry<ConfigCurso> | null = null;
+	private contactosCache: CacheEntry<Cumpleanos[]> | null = null;
 	private asignaturasCache: CacheEntry<Asignatura[]> | null = null;
 	private tareasCache: CacheEntry<Tarea[]> | null = null;
 	private examenesCache: CacheEntry<Examen[]> | null = null;
@@ -241,20 +262,63 @@ export class DataService {
 		const cleaned = dir.trim().replace(/^\/+|\/+$/g, "") || DEFAULT_BASE_DIR;
 		if (cleaned !== this.baseDir) {
 			this.baseDir = cleaned;
+			this.activeCurso = null;
 			this.invalidateCache();
 		}
 	}
 
 	invalidateCache(): void {
 		this.configCache = null;
+		this.contactosCache = null;
 		this.asignaturasCache = null;
 		this.tareasCache = null;
 		this.examenesCache = null;
 		this.resultadosCache.clear();
 	}
 
+	getConfigFileName(curso: string): string {
+		return `Configuracion ${cursoShortSlug(curso)}.md`;
+	}
+
+	getCursosDisponibles(): string[] {
+		const prefix = normalizePath(this.baseDir) + "/Configuracion ";
+		const files = this.app.vault.getMarkdownFiles();
+		const cursos: string[] = [];
+		for (const f of files) {
+			if (!f.path.startsWith(prefix)) continue;
+			const fm = this.readFrontmatter(f);
+			const fromFm = asString(fm?.curso).trim();
+			if (fromFm) {
+				cursos.push(fromFm);
+				continue;
+			}
+			const slug = f.basename.replace(/^Configuracion\s+/, "");
+			const m = /^(\d{2})-(\d{2})$/.exec(slug);
+			if (m) cursos.push(`20${m[1]}-20${m[2]}`);
+			else if (slug) cursos.push(slug);
+		}
+		return Array.from(new Set(cursos)).sort((a, b) => a.localeCompare(b));
+	}
+
+	setActiveCurso(curso: string): void {
+		const cleaned = curso.trim();
+		if (!cleaned || cleaned === this.activeCurso) return;
+		this.activeCurso = cleaned;
+		this.configCache = null;
+	}
+
+	private resolveActiveCurso(): string {
+		if (this.activeCurso) return this.activeCurso;
+		const disponibles = this.getCursosDisponibles();
+		if (disponibles.length > 0) {
+			this.activeCurso = disponibles[disponibles.length - 1];
+			return this.activeCurso;
+		}
+		return defaultConfig().curso;
+	}
+
 	private getPaths(curso?: string) {
-		return getDataPaths(this.baseDir, curso);
+		return getDataPaths(this.baseDir, curso ?? this.resolveActiveCurso());
 	}
 
 	private getFile(path: string): TFile | null {
@@ -270,12 +334,59 @@ export class DataService {
 	}
 
 	async ensureBaseFiles(): Promise<void> {
-		const paths = this.getPaths();
-		await this.ensureFolder(paths.baseDir);
+		const basePaths = this.getPaths(defaultConfig().curso);
+		await this.ensureFolder(basePaths.baseDir);
 
-		if (!this.getFile(paths.config)) {
-			await this.app.vault.create(normalizePath(paths.config), buildConfigNote());
+		// 1. Contactos.md (común a todos los años)
+		if (!this.getFile(basePaths.contactos)) {
+			await this.app.vault.create(
+				normalizePath(basePaths.contactos),
+				buildListNote("cumpleanos", "Contactos y cumpleaños (común a todos los cursos)."),
+			);
 		}
+
+		// 2. Migración desde Configuracion.md antiguo -> Configuracion XX-YY.md + Contactos.md
+		const legacyFile = this.getFile(basePaths.legacyConfig);
+		if (legacyFile) {
+			const legacyFm = this.readFrontmatter(legacyFile);
+			const legacyCurso = asString(legacyFm?.curso, defaultConfig().curso);
+			const targetCfgPath = this.getPaths(legacyCurso).config;
+			if (!this.getFile(targetCfgPath)) {
+				const rawContent = await this.app.vault.read(legacyFile);
+				await this.app.vault.create(normalizePath(targetCfgPath), rawContent);
+				const newCfgFile = this.getFile(targetCfgPath);
+				if (newCfgFile) {
+					await this.app.fileManager.processFrontMatter(newCfgFile, (fm: Record<string, unknown>) => {
+						delete fm.cumpleanos;
+					});
+				}
+			}
+			const legacyCumples = normalizeCumpleanos(legacyFm);
+			if (legacyCumples.length > 0) {
+				await this.mergeCumpleanosEnContactos(legacyCumples);
+			}
+		}
+
+		// 3. Resolver curso activo y asegurar su Configuracion XX-YY.md
+		const curso = this.resolveActiveCurso();
+		const paths = this.getPaths(curso);
+		if (!this.getFile(paths.config)) {
+			await this.app.vault.create(normalizePath(paths.config), buildConfigNote(curso));
+		} else {
+			// Si el archivo de curso aún tuviera cumpleanos embebidos, moverlos a Contactos.md
+			const cfgFile = this.getFile(paths.config);
+			if (cfgFile) {
+				const fm = this.readFrontmatter(cfgFile);
+				const embedded = normalizeCumpleanos(fm);
+				if (embedded.length > 0) {
+					await this.mergeCumpleanosEnContactos(embedded);
+					await this.app.fileManager.processFrontMatter(cfgFile, (target: Record<string, unknown>) => {
+						delete target.cumpleanos;
+					});
+				}
+			}
+		}
+
 		if (!this.getFile(paths.asignaturas)) {
 			await this.app.vault.create(
 				normalizePath(paths.asignaturas),
@@ -296,6 +407,27 @@ export class DataService {
 		}
 		await this.migrarAbrevsPreset();
 		await this.asegurarFestivosFuenla2627();
+	}
+
+	private async mergeCumpleanosEnContactos(items: Cumpleanos[]): Promise<void> {
+		const file = this.getFile(this.getPaths().contactos);
+		if (!file) return;
+		await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+			const list = Array.isArray(fm.cumpleanos) ? [...(fm.cumpleanos as Record<string, unknown>[])] : [];
+			for (const c of items) {
+				if (!list.some((x) => x && x.id === c.id)) {
+					const clean: Record<string, unknown> = {
+						id: c.id,
+						nombre: c.nombre,
+						fecha: c.fecha,
+					};
+					if (c.nota) clean.nota = c.nota;
+					list.push(clean);
+				}
+			}
+			fm.cumpleanos = list;
+		});
+		this.contactosCache = null;
 	}
 
 	private async asegurarFestivosFuenla2627(): Promise<void> {
@@ -359,13 +491,26 @@ export class DataService {
 		return cache?.frontmatter as Record<string, unknown> | undefined;
 	}
 
-	getConfig(): ConfigCurso {
-		const file = this.getFile(this.getPaths().config);
-		if (!file) return defaultConfig();
-		if (this.configCache && this.configCache.mtime === file.stat.mtime) {
-			return this.configCache.data;
+	getCumpleanos(): Cumpleanos[] {
+		const file = this.getFile(this.getPaths().contactos);
+		if (!file) return [];
+		if (this.contactosCache && this.contactosCache.mtime === file.stat.mtime) {
+			return this.contactosCache.data;
 		}
-		const data = normalizeConfig(this.readFrontmatter(file));
+		const data = normalizeCumpleanos(this.readFrontmatter(file));
+		this.contactosCache = { mtime: file.stat.mtime, data };
+		return data;
+	}
+
+	getConfig(): ConfigCurso {
+		const curso = this.resolveActiveCurso();
+		const file = this.getFile(this.getPaths(curso).config);
+		const cumpleanos = this.getCumpleanos();
+		if (!file) return { ...defaultConfig(), curso, cumpleanos };
+		if (this.configCache && this.configCache.mtime === file.stat.mtime && this.configCache.data.curso === curso) {
+			return { ...this.configCache.data, cumpleanos };
+		}
+		const data = { ...normalizeConfig(this.readFrontmatter(file)), cumpleanos };
 		this.configCache = { mtime: file.stat.mtime, data };
 		return data;
 	}
@@ -554,25 +699,45 @@ export class DataService {
 		return { asigCreadas };
 	}
 
-	async iniciarNuevoCurso(nuevoCurso: string): Promise<void> {
-		const file = await this.requireFile(this.getPaths().config);
-		await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
-			fm.curso = nuevoCurso.trim();
-			fm.evaluacionActual = 1;
-			fm.evaluaciones = defaultEvaluaciones().map((e) => ({
-				id: e.id,
-				inicio: "",
-				fin: "",
-			}));
-			fm.festivos = [];
-			fm.horario = [];
-		});
+	async iniciarNuevoCurso(nuevoCurso: string, inicioCurso = "", finCurso = ""): Promise<void> {
+		const cleanCurso = nuevoCurso.trim();
+		const paths = this.getPaths(cleanCurso);
+		await this.ensureFolder(paths.baseDir);
+
+		if (!this.getFile(paths.config)) {
+			await this.app.vault.create(
+				normalizePath(paths.config),
+				buildConfigNote(cleanCurso, inicioCurso, finCurso),
+			);
+		} else {
+			const file = this.getFile(paths.config)!;
+			await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+				fm.curso = cleanCurso;
+				fm.evaluacionActual = 1;
+				fm.evaluaciones = defaultEvaluaciones().map((e) => ({
+					id: e.id,
+					inicio: e.id === 1 ? inicioCurso : "",
+					fin: e.id === 3 ? finCurso : "",
+				}));
+				fm.festivos = [];
+				fm.horario = [];
+			});
+		}
+
+		if (!this.getFile(paths.resultados)) {
+			await this.app.vault.create(
+				normalizePath(paths.resultados),
+				`---\ncurso: ${serializeYamlScalar(cleanCurso)}\nresultados: []\n---\n\nResultados finales del curso ${cleanCurso}.\n`,
+			);
+		}
+
+		this.activeCurso = cleanCurso;
 		this.configCache = null;
 	}
 
-	// ================= CUMPLEAÑOS =================
+	// ================= CUMPLEAÑOS (Contactos.md, común a todos los cursos) =================
 	async upsertCumpleanos(item: Cumpleanos): Promise<void> {
-		const file = await this.requireFile(this.getPaths().config);
+		const file = await this.requireFile(this.getPaths().contactos);
 		await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
 			const list = Array.isArray(fm.cumpleanos) ? [...(fm.cumpleanos as Record<string, unknown>[])] : [];
 			const clean: Record<string, unknown> = {
@@ -587,16 +752,16 @@ export class DataService {
 			else list.push(clean);
 			fm.cumpleanos = list;
 		});
-		this.configCache = null;
+		this.contactosCache = null;
 	}
 
 	async deleteCumpleanos(id: string): Promise<void> {
-		const file = await this.requireFile(this.getPaths().config);
+		const file = await this.requireFile(this.getPaths().contactos);
 		await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
 			if (!Array.isArray(fm.cumpleanos)) return;
 			fm.cumpleanos = (fm.cumpleanos as Record<string, unknown>[]).filter((x) => !x || x.id !== id);
 		});
-		this.configCache = null;
+		this.contactosCache = null;
 	}
 
 	// ================= RESULTADOS POR CURSO =================

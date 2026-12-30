@@ -76,7 +76,7 @@ export interface ConfigCurso {
 	evaluacionActual: EvaluacionId;
 	evaluaciones: EvaluacionConfig[];
 	festivos: FestivoRango[];
-	cumpleanos: Cumpleanos[];
+	cumpleanos: Cumpleanos[]; // poblado desde Contactos.md (común a todos los cursos)
 	horario: BloqueHorario[];
 }
 
